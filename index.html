@@ -1073,6 +1073,12 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
 
 .cond-foot{margin-top:6px;} .cond-add{width:28px;height:24px;border-radius:7px;border:1px dashed var(--border);background:var(--bg2);color:var(--text-dim);font-size:15px;line-height:1;cursor:pointer;} .cond-add:hover{border-color:var(--accent);color:#fff;background:#212b49;}
 
+/* ---- box matchup filters ---- */
+.mx-form{display:flex;flex-direction:column;gap:8px;} .mx-r{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;} .mx-l{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-dim);}
+.mx-ex{font-size:11.5px;line-height:1.5;max-width:860px;border-top:1px solid var(--border);padding-top:7px;}
+.mx-row{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;} .mx{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);white-space:nowrap;}
+.mx.yes{color:#7fd69b;border-color:#2c6a45;background:#13261c;} .mx.maybe{color:#f2c15f;border-color:#7a5f22;background:#262013;} .mx.no{color:#ef8a8a;border-color:#7a3a3a;background:#261617;}
+
 </style>
 </head>
 <body>
@@ -5790,6 +5796,8 @@ const itemName = id => id ? (byItemId.get(id)?.name || id) : '';
 const mvName = id => byMoveId.get(id)?.name || id;
 const spName = id => bySpeciesId.get(id)?.name || id;
 function costOf(id){ const v = DELTA.points[id]; return v===undefined ? null : v; }
+function refOk(r){ return typeof r==='string' && /^(item|abil|move|spread):[\w:\/.+-]{1,80}$/.test(r); }
+function idClean(v){ return String(v==null?'':v).replace(/[^\w-]/g,'').slice(0,40); }
 function mkId(p){ return p + Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-3); }
 
 /* ---------- rosters (the calculator's saved slots) and teams (lists of Box sets owned by a roster) ---------- */
@@ -5829,16 +5837,16 @@ function megaStoneTarget(speciesId, itemId){ const it = byItemId.get(itemId), ba
 function tbNormalize(d){
   d = d || {}; bxDirty();
   const rs = typeof d.rosterSel==='string' ? tbRefFix(d.rosterSel) : 'mine:'+(state.activeSlotIdx.mine|0);
-  if (d.teamSel && typeof d.teamSel==='object'){ const ts = {}; Object.entries(d.teamSel).forEach(([k,v])=>{ ts[tbRefFix(k)] = v; }); d.teamSel = ts; }
+  if (d.teamSel && typeof d.teamSel==='object'){ const ts = {}; Object.entries(d.teamSel).forEach(([k,v])=>{ ts[tbRefFix(k)] = idClean(v); }); d.teamSel = ts; }
   const out = { fmt: TB_FORMATS[d.fmt]?d.fmt:'delta', cfgs: cfgNormalize(d.cfgs), box: [], wbs: {}, wbSpecies: bySpeciesId.has(d.wbSpecies)?d.wbSpecies:null,
     pivot: Array.isArray(d.pivot)?d.pivot.filter(k=>PIV[k]):TB_PIV_DEFAULT.slice(), open: d.open||{}, pivotOpen: d.pivotOpen!==false,
     rosterSel: (rs==='' || rosterSlot(rs)) ? rs : 'mine:0', loose: [], teamSel: (d.teamSel && typeof d.teamSel==='object') ? d.teamSel : {} };
-  (d.box||[]).forEach(s=>{ if (s && bySpeciesId.has(s.species)){ s.points = Object.assign(emptyPoints(), s.points||{}); s.moves = (s.moves||[]).filter(m=>byMoveId.has(m)); s.fmt = TB_FORMATS[s.fmt]?s.fmt:'delta'; s.fav = !!s.fav; s.shiny = !!s.shiny; s.cfgs = (Array.isArray(s.cfgs)?s.cfgs:[]).filter(id=>out.cfgs.some(c=>c.id===id)); s.key = setKey(s); if (!out.box.some(x=>x.key===s.key)) out.box.push(s); } });
+  (d.box||[]).forEach(s=>{ if (s && bySpeciesId.has(s.species)){ s.points = Object.assign(emptyPoints(), s.points||{}); s.moves = (s.moves||[]).filter(m=>byMoveId.has(m)); s.fmt = TB_FORMATS[s.fmt]?s.fmt:'delta'; s.fav = !!s.fav; s.shiny = !!s.shiny; s.cfgs = (Array.isArray(s.cfgs)?s.cfgs:[]).map(idClean).filter(id=>out.cfgs.some(c=>c.id===id)); s.key = setKey(s); if (!out.box.some(x=>x.key===s.key)) out.box.push(s); } });
   const keys = new Set(out.box.map(s=>s.key));
-  const cleanTeams = arr => (Array.isArray(arr)?arr:[]).filter(t=>t && t.id).map(t=>({ id:String(t.id), name:String(t.name||'Team'), keys:(Array.isArray(t.keys)?t.keys:[]).filter(k=>keys.has(k)).slice(0,6) }));
+  const cleanTeams = arr => (Array.isArray(arr)?arr:[]).filter(t=>t && t.id).map(t=>({ id:idClean(t.id), name:String(t.name||'Team'), keys:(Array.isArray(t.keys)?t.keys:[]).filter(k=>keys.has(k)).slice(0,6) }));
   out.loose = cleanTeams(d.loose);
   ['mine','opp'].forEach(sd=>state.teamSlots[sd].forEach(sl=>{ sl.teams = cleanTeams(sl.teams); }));
-  Object.entries(d.wbs||{}).forEach(([id,w])=>{ if (bySpeciesId.has(id) && w){ w.points = undefined; w.species = id; w.conds = Array.isArray(w.conds)?w.conds.map(c=>c&&{ id:c.id, a:c.a, op:c.op, b:Array.isArray(c.b)?c.b.filter(Boolean):(c.b?[c.b]:[]) }).filter(c=>c&&c.a&&c.b.length&&COND_OPS[c.op]):[]; w.abilities = w.abilities||[]; w.items = w.items||[]; w.moves = (w.moves||[]).filter(m=>byMoveId.has(m.id)); w.spreads = w.spreads||[]; w.draft = w.draft||{nature:'serious',points:emptyPoints()}; if (!out.cfgs.some(c=>c.id===w.cfgId)) w.cfgId = null; out.wbs[id] = w; } });
+  Object.entries(d.wbs||{}).forEach(([id,w])=>{ if (bySpeciesId.has(id) && w){ w.points = undefined; w.species = id; w.conds = Array.isArray(w.conds)?w.conds.map(c=>c&&{ id:(c.id|0), a:String(c.a||''), op:c.op, b:(Array.isArray(c.b)?c.b.filter(Boolean):(c.b?[c.b]:[])).map(String).filter(refOk) }).filter(c=>c&&refOk(c.a)&&c.b.length&&COND_OPS[c.op]):[]; w.abilities = (w.abilities||[]).filter(a=>byAbilityId.has(a)); w.items = (w.items||[]).filter(i=>byItemId.has(i)); w.moves = (w.moves||[]).filter(m=>byMoveId.has(m.id)); w.spreads = (w.spreads||[]).filter(sp=>sp && byNatureId.has(sp.nature)).map(sp=>({ nature:sp.nature, points:Object.assign(emptyPoints(), sp.points||{}) })); w.draft = w.draft||{nature:'serious',points:emptyPoints()}; if (!out.cfgs.some(c=>c.id===w.cfgId)) w.cfgId = null; out.wbs[id] = w; } });
   /* v2 kept one flat "draft roster" of species ids: fold those into the selected roster as plain default builds */
   if (Array.isArray(d.roster) && d.roster.length){ const sl = rosterSlot(out.rosterSel); if (sl) d.roster.forEach(id=>{ if (bySpeciesId.has(id) && !sl.mons.some(b=>b.speciesId===id) && sl.mons.length<MAX_ROSTER) sl.mons.push(newBuild(id)); }); }
   return out;
@@ -5915,7 +5923,7 @@ function tbRestore(){
   }catch(e){}
 }
 function tbAfterImport(data){ TBD = tbNormalize(data && data.tb); tbFixUids(); }
-function tbResetSaved(){ try{ localStorage.removeItem(TB_LS); }catch(e){} location.reload(); }
+function tbResetSaved(){ window._tbNoSave = true; try{ localStorage.removeItem(TB_LS); }catch(e){} location.reload(); }
 
 /* ---------- sets, Box ---------- */
 function setKey(s){ return [s.fmt, s.species, s.ability||'', s.item||'', (s.moves||[]).slice().sort().join('+'), s.nature||'serious', STAT_KEYS.map(k=>(s.points&&s.points[k])||0).join(',')].join('|') + (s.shiny?'|S':''); }
@@ -6317,7 +6325,7 @@ function refChip(ref){
   const [t,v] = refParts(ref); let st = '', pre = '';
   if (t==='move'){ const m = byMoveId.get(v); if (m){ const c = TYPE_COLORS[m.type]; st = ` style="border-color:${c};background:${c}22"`; } }
   if (t==='item') pre = itemIcon(v,'sm');
-  return `<span class="cchip ${t}"${st}>${pre}${escapeHtml(refLabel(ref))}</span>`;
+  return `<span class="cchip ${escapeHtml(t)}"${st}>${pre}${escapeHtml(refLabel(ref))}</span>`;
 }
 function refPinned(wb, ref){ const [t,v] = refParts(ref); return t==='item' ? wb.items.includes(v) : t==='abil' ? wb.abilities.includes(v) : t==='move' ? wb.moves.some(m=>m.id===v) : t==='spread' ? wb.spreads.some(s=>spreadKey(s)===v) : false; }
 function refHas(ref, ab, it, ms, sp){ const [t,v] = refParts(ref); return t==='item' ? it===v : t==='abil' ? ab===v : t==='move' ? ms.includes(v) : spreadKey(sp)===v; }
@@ -6390,12 +6398,13 @@ function bxBuildIdx(){
   allTeams().forEach(x=>{ const lab = x.ref ? `${x.rname} › ${x.team.name}` : `${x.team.name} (blind)`; x.team.keys.forEach(k=>{ if (!te.has(k)) te.set(k,[]); if (!te.get(k).includes(lab)) te.get(k).push(lab); }); });
   TBV.idx = { ro, te };
 }
-function bxFiltered(skipId){
+function bxFiltered(skipId){ const base = bxFiltered0(skipId), cs = (TBV.bxF||[]).filter(f=>f.k==='calc' && f.id!==skipId); return cs.length ? base.filter(s=>cs.every(f=>mxPass(f, mxEval(f,s)))) : base; }
+function bxFiltered0(skipId){
   const q = toId(TBV.boxQ), fav = TBV.tab==='favs', sl = curSlot(), team = curTeam();
   const ids = (TBV.boxScope==='roster' && sl) ? new Set(rosterIds(sl)) : null, tk = (TBV.boxScope==='team' && team) ? new Set(team.keys) : null;
   return TBD.box.filter(s=>{
     if (s.fmt!==TBD.fmt) return false; if (fav && !s.fav) return false; if (ids && !ids.has(s.species)) return false; if (tk && !tk.has(s.key)) return false;
-    if ((TBV.bxF||[]).some(f=>{ if (f.id===skipId) return false; const vs = PIV[f.k].v(s); return !f.v.some(x=>vs.includes(x)); })) return false;
+    if ((TBV.bxF||[]).some(f=>{ if (f.id===skipId || f.k==='calc') return false; const vs = PIV[f.k].v(s); return !f.v.some(x=>vs.includes(x)); })) return false;
     if (!q) return true; return toId([spName(s.species),abName(s.ability),itemName(s.item),s.moves.map(mvName).join(' '),s.nick||'',(s.cfgs||[]).map(id=>(cfgFind(id)||{}).name||'').join(' '),(TBV.idx.ro.get(s.species)||[]).join(' '),(TBV.idx.te.get(s.key)||[]).join(' ')].join(' ')).includes(q); });
 }
 function bxGroup(sets, levels, depth, path){
@@ -6410,7 +6419,7 @@ function bxSetRow(s, ctx){
   const tgt = megaStoneTarget(s.species, s.item), team = curTeam(), onTeam = !!(team && team.keys.includes(s.key));
   const rs = TBV.idx.ro.get(s.species)||[], ts = TBV.idx.te.get(s.key)||[], k = escapeHtml(s.key);
   return `<div class="bx-set"><div class="bx-sum"><b>${escapeHtml(spName(s.species))}</b>${s.nick?` <span class="tb-muted">“${escapeHtml(s.nick)}”</span>`:''}${s.shiny?' <span class="tag" title="Shiny">✨</span>':''} <span class="tb-muted">@</span> ${s.item?itemIcon(s.item,'sm')+escapeHtml(itemName(s.item)):'<i>no item</i>'} <span class="tb-muted">· ${escapeHtml(abName(s.ability)||'default ability')}</span>${tgt?` <span class="mg">→ ${escapeHtml(megaAbilityName(tgt))}</span>`:''}
-    <div class="vmoves">${s.moves.map(m=>{ const mv = byMoveId.get(m); return `<span class="pin sm" style="border-color:${TYPE_COLORS[mv.type]};background:${TYPE_COLORS[mv.type]}22">${escapeHtml(mv.name)}</span>`; }).join('')}</div><div class="vsp">${escapeHtml(spreadText(s))}</div>
+    <div class="vmoves">${s.moves.map(m=>{ const mv = byMoveId.get(m); return `<span class="pin sm" style="border-color:${TYPE_COLORS[mv.type]};background:${TYPE_COLORS[mv.type]}22">${escapeHtml(mv.name)}</span>`; }).join('')}</div><div class="vsp">${escapeHtml(spreadText(s))}</div>${mxRowHtml(s)}
     ${(rs.length||ts.length||(s.cfgs||[]).length)?`<div class="bx-tags">${(s.cfgs||[]).map(cfgFind).filter(Boolean).map(c=>`<span class="tag cf" data-act="cfg-load" data-id="${c.id}" title="Load this config into the Workbench">⚙ ${escapeHtml(c.name)}</span>`).join('')}${rs.map(r=>`<span class="tag">${escapeHtml(r)}</span>`).join('')}${ts.map(t=>`<span class="tag tm">${escapeHtml(t)}</span>`).join('')}</div>`:''}</div>
     <div class="bx-act"><button class="star ${s.fav?'on':''}" data-act="bx-fav" data-id="${k}" title="${s.fav?'Remove from favourites':'Favourite'}">${s.fav?'★':'☆'}</button>${onTeam?'<span class="tag stab">on team</span>':`<button class="btn small" data-act="bx-team" data-id="${k}">→ Team</button>`}<button class="btn small ghost" data-act="bx-edit" data-id="${k}">Edit</button><button class="btn small ghost" data-act="bx-copy" data-id="${k}">Copy</button>${ctx.fav?'':`<button class="btn small danger" data-act="${TBV.delArm===s.key?'bx-del-ok':'bx-del'}" data-id="${k}">${TBV.delArm===s.key?'Sure?':'✕'}</button>`}</div></div>`;
 }
@@ -6857,12 +6866,12 @@ function cfgSig(sn){
 function cfgNormalize(a){
   const out = [];
   (Array.isArray(a)?a:[]).forEach(c=>{
-    if (!c || !c.id || !bySpeciesId.has(c.species) || !c.snap || out.some(x=>x.id===String(c.id))) return; const sn = c.snap;
-    out.push({ id:String(c.id), name:String(c.name||'Config'), species:c.species, auto:!!c.auto, ts:+c.ts||0, snap:{
-      abilities:(sn.abilities||[]).filter(Boolean), items:(sn.items||[]).filter(Boolean),
+    const cid = idClean(c && c.id); if (!cid || !bySpeciesId.has(c.species) || !c.snap || out.some(x=>x.id===cid)) return; const sn = c.snap;
+    out.push({ id:cid, name:String(c.name||'Config').slice(0,60), species:c.species, auto:!!c.auto, ts:+c.ts||0, snap:{
+      abilities:(sn.abilities||[]).filter(a=>byAbilityId.has(a)), items:(sn.items||[]).filter(i=>byItemId.has(i)),
       moves:(sn.moves||[]).filter(m=>m && byMoveId.has(m.id)).map(m=>({id:m.id,lock:!!m.lock})),
-      spreads:(sn.spreads||[]).map(s=>({nature:s.nature||'serious', points:Object.assign(emptyPoints(), s.points||{})})),
-      conds:(sn.conds||[]).filter(k=>k && k.a && COND_OPS[k.op] && Array.isArray(k.b) && k.b.length), nick:String(sn.nick||''), shiny:!!sn.shiny } });
+      spreads:(sn.spreads||[]).filter(s=>s && byNatureId.has(s.nature)).map(s=>({nature:s.nature, points:Object.assign(emptyPoints(), s.points||{})})),
+      conds:(sn.conds||[]).filter(k=>k && refOk(k.a) && COND_OPS[k.op] && Array.isArray(k.b)).map(k=>({ id:(k.id|0), a:String(k.a), op:k.op, b:k.b.map(String).filter(refOk) })).filter(k=>k.b.length), nick:String(sn.nick||''), shiny:!!sn.shiny } });
   });
   return out;
 }
@@ -6936,7 +6945,7 @@ function wbRenderCfg(){
 }
 
 /* ---------- Box facet filters: chips AND together; several values inside one chip mean "or" ---------- */
-const BXF = { mon:'Mon', item:'Item', ability:'Ability', move:'Move', nature:'Nature', type:'Type', config:'Config', roster:'Roster', team:'Team' };
+const BXF = { mon:'Mon', item:'Item', ability:'Ability', move:'Move', nature:'Nature', type:'Type', config:'Config', roster:'Roster', team:'Team', calc:'Matchup' };
 function bxFvals(k){
   const fp = TBV.bxFp, sets = bxFiltered(fp && fp.cid), m = new Map();
   sets.forEach(s=>{ new Set(PIV[k].v(s)).forEach(v=>{ if (!m.has(v)) m.set(v,new Set()); m.get(v).add(s.key); }); });
@@ -6945,9 +6954,10 @@ function bxFvals(k){
 }
 function bxFilterHtml(){
   const fp = TBV.bxFp, fs = TBV.bxF, e = escapeHtml;
-  const chips = fs.map(f=>`<span class="bx-chip ${fp&&fp.cid===f.id?'edit':''}" data-act="bxf-edit" data-id="${f.id}" title="Click to edit"><b>${BXF[f.k]}</b>${f.v.map(v=>e(String(v))).join(' <i>or</i> ')}<u data-act="bxf-del" data-id="${f.id}" title="Remove this filter">✕</u></span>`).join('');
+  const chips = fs.map(f=>`<span class="bx-chip ${fp&&fp.cid===f.id?'edit':''}" data-act="bxf-edit" data-id="${f.id}" title="Click to edit"><b>${BXF[f.k]}</b>${f.k==='calc'?e(mxLabel(f)):f.v.map(v=>e(String(v))).join(' <i>or</i> ')}<u data-act="bxf-del" data-id="${f.id}" title="Remove this filter">✕</u></span>`).join('');
   let panel = '';
-  if (fp){
+  if (fp && fp.k==='calc') panel = `<div class="bx-fp"><div class="cx-seg bx-fseg">${Object.keys(BXF).map(k=>`<button type="button" data-act="bxf-k" data-id="${k}" class="${k===fp.k?'on':''}">${BXF[k]}</button>`).join('')}</div>${mxPanelHtml(fp)}</div>`;
+  else if (fp){
     const q = toId(fp.q||''), cur = (fs.find(f=>f.id===fp.cid)||{v:[]}).v, vals = bxFvals(fp.k).filter(([v])=>!q || toId(String(v)).includes(q));
     panel = `<div class="bx-fp"><div class="cx-seg bx-fseg">${Object.keys(BXF).map(k=>`<button type="button" data-act="bxf-k" data-id="${k}" class="${k===fp.k?'on':''}">${BXF[k]}</button>`).join('')}</div>
       <div class="bx-fq"><input class="tb-in" id="bxFq" placeholder="Find ${BXF[fp.k].toLowerCase()}…" value="${e(fp.q||'')}"><span class="tb-muted">${fp.cid?'Editing this filter — tick more for “or”.':'Tick a value to add a filter; tick several for “or”.'} Add another filter for “and”.</span><button class="btn small" data-act="bxf-close">Done</button></div>
@@ -6958,6 +6968,9 @@ function bxFilterHtml(){
 function bxfRefresh(){ tbKeep(()=>bxRender()); }
 
 function tbChg2(kind, val){
+  if (kind==='mx:opp' || kind==='mx:move'){ const fp = TBV.bxFp; if (!fp) return true; const t = mxTarget(fp);
+    if (kind==='mx:opp'){ const o = tbOppList().find(b=>String(b.uid)===String(val)); if (o){ t.opp = o.uid; t.oppSp = o.speciesId; t.move = ''; } } else t.move = byMoveId.has(val) ? val : '';
+    bxfRefresh(); return true; }
   if (kind==='cfgname'){ const wb = curWB(), c = cfgOf(wb); if (!wb) return true; val = String(val||'').trim(); if (c){ if (val && val!==c.name){ cfgRename(c, val); tbSave(); } } else TBV.cfgDraft = val; wbRenderCfg(); return true; }
   return false;
 }
@@ -6976,8 +6989,12 @@ function tbAct2(act, id, ev){
     case 'cfg-del-ok': { cfgDelete(id); TBV.cfgDelArm = null; tbSave(); wbRenderCfg(); if (TBV.tab==='box'||TBV.tab==='favs') bxfRefresh(); return true; }
     case 'cfg-show': { const c = cfgOf(wb); if (!c) return true; TBV.bxF = [{ id:mkId('f'), k:'config', v:[c.name] }]; TBV.bxFp = null; TBV.tab = 'box'; tbRender(); return true; }
     case 'bxf-open': TBV.bxFp = TBV.bxFp ? null : { k:'item', cid:null, q:'' }; bxfRefresh(); return true;
+    case 'mx-set': { const fp = TBV.bxFp; if (!fp) return true; const t = mxTarget(fp), i = id.indexOf('='), k = id.slice(0,i), v = id.slice(i+1);
+      if (k==='kind') t.kind = ['survive','ko','speed'].includes(v) ? v : 'survive'; else if (k==='hits') t.hits = v==='2' ? 2 : 1; else if (k==='req') t.req = v==='maybe' ? 'maybe' : 'sure'; else if (k==='worst') t.worst = v==='1'; else if (k==='crit') t.crit = v==='1';
+      bxfRefresh(); return true; }
+    case 'mx-add': { const fp = TBV.bxFp; if (!fp || !fp.mx) return true; const f = Object.assign({ id:mkId('f'), k:'calc', v:[] }, fp.mx); TBV.bxF.push(f); fp.cid = f.id; fp.mx = null; bxfRefresh(); return true; }
     case 'bxf-close': TBV.bxFp = null; bxfRefresh(); return true;
-    case 'bxf-k': TBV.bxFp = { k:id, cid:null, q:'' }; bxfRefresh(); return true;
+    case 'bxf-k': TBV.bxFp = { k:id, cid:null, q:'', mx:(TBV.bxFp && TBV.bxFp.mx) || null }; bxfRefresh(); return true;
     case 'bxf-edit': { const f = TBV.bxF.find(x=>x.id===id); if (f) TBV.bxFp = { k:f.k, cid:f.id, q:'' }; bxfRefresh(); return true; }
     case 'bxf-del': TBV.bxF = TBV.bxF.filter(f=>f.id!==id); if (TBV.bxFp && TBV.bxFp.cid===id) TBV.bxFp.cid = null; bxfRefresh(); return true;
     case 'bxf-clear': TBV.bxF = []; if (TBV.bxFp) TBV.bxFp.cid = null; bxfRefresh(); return true;
@@ -6990,6 +7007,120 @@ function tbAct2(act, id, ev){
 }
 document.addEventListener('click', e=>{ if (TBV.cfgPop && !e.target.closest('.cfg-wrap')){ TBV.cfgPop = false; TBV.cfgDelArm = null; try{ wbRenderCfg(); }catch(_){} } }, true);
 document.addEventListener('keydown', e=>{ if (e.key==='Escape' && TBV.cfgPop){ TBV.cfgPop = false; try{ wbRenderCfg(); }catch(_){} } });
+
+/* save on the way out: the normal save waits 350ms, so flush when the page is hidden or closed (not after a deliberate reset) */
+function tbFlush(){ if (window._tbNoSave) return; try{ tbSaveNow(); }catch(e){} }
+window.addEventListener('pagehide', tbFlush);
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='hidden') tbFlush(); });
+
+/* ================= BOX MATCHUP FILTERS (calc-backed) =================
+   A "Matchup" filter keeps the Box builds that survive / knock out / outspeed one opposing Pokémon.
+   Your Box builds are exact (their points and item are what they are). The unknown is the OPPONENT's build,
+   so the unknown side is evaluated at its worst case for you (or "as drafted" on the opposing roster),
+   and the 16 damage rolls decide Guaranteed vs Possible. Field settings come from the Calculators tab. */
+const MX_BOOST = { Normal:'silkscarf', Fire:'charcoal', Water:'mysticwater', Electric:'magnet', Grass:'miracleseed', Ice:'nevermeltice', Fighting:'blackbelt', Poison:'poisonbarb', Ground:'softsand', Flying:'sharpbeak', Psychic:'twistedspoon', Bug:'silverpowder', Rock:'hardstone', Ghost:'spelltag', Dragon:'dragonfang', Dark:'blackglasses', Steel:'metalcoat', Fairy:'fairyfeather' };
+const MXC = new Map();
+function mxOpp(f){ const l = tbOppList(); return l.find(b=>b.uid===f.opp) || l.find(b=>b.speciesId===f.oppSp) || null; }
+function mxStone(b){ return !!megaStoneTarget(b.speciesId, b.item); }
+function mxDmgMoves(b){ return (b.moves||[]).filter(m=>{ const mv = m && byMoveId.get(m); return mv && mv.cat!=='Status'; }); }
+function mxItemList(ids){ const seen = new Set(); return ids.filter(id=>{ if (id===undefined || id===null || seen.has(id)) return false; seen.add(id); return id==='' || byItemId.has(id); }); }
+/* opposing attacker, worst case for a defender: 32 points in the attacking stat, a nature that boosts it, and the best damage item */
+function mxAtkVariants(opp, mv, worst){
+  if (!worst) return [opp]; const ph = mv.cat==='Physical', st = ph ? 'atk' : 'spa';
+  const base = Object.assign({}, opp, { points:Object.assign({}, opp.points, { [st]:SETTINGS.cap }), nature: ph ? 'adamant' : 'modest' });
+  if (mxStone(opp)) return [base];
+  return mxItemList([opp.item, ph?'choiceband':'choicespecs', 'lifeorb', 'expertbelt', MX_BOOST[mv.type]]).map(it=>Object.assign({}, base, { item:it }));
+}
+/* opposing defender, worst case for an attacker: 32 HP + 32 in the matching defence, a nature that boosts it, and the best defensive item */
+function mxDefVariants(opp, mv, worst){
+  if (!worst) return [opp]; const ph = mv.cat==='Physical', st = ph ? 'def' : 'spd';
+  const base = Object.assign({}, opp, { points:Object.assign({}, opp.points, { hp:SETTINGS.cap, [st]:SETTINGS.cap }), nature: ph ? 'bold' : 'calm' });
+  if (mxStone(opp)) return [base];
+  const berry = Object.keys(RESIST_BERRIES).find(k=>RESIST_BERRIES[k]===mv.type);
+  return mxItemList([opp.item, ph?undefined:'assaultvest', berry]).map(it=>Object.assign({}, base, { item:it }));
+}
+function mxCalc(atk, def, mid, mv, crit){
+  const c = { hpPct:100, atkStage:0, defStage:0, spaStage:0, spdStage:0, speStage:0, status:'', tera:false, typeOverride:null };
+  const ctx = computeCtx(atk, c, def, c, mv); if (crit) ctx.forceCrit = true;
+  const r = calculateDamage({ atkBuild:atk, defBuild:def, moveId:mid, ctx }); return (!r || r.status) ? null : r;
+}
+/* chance that `hits` hits in a row KO, from the 16 rolls (exact, not min/max) */
+function mxKoP(r, hits){
+  if (!r) return 0; if (r.ohko) return 1; const rolls = r.rolls || [], hp = r.curHP || r.maxHP || 1; if (!rolls.length) return (r.koChancePct||0)/100;
+  if ((hits||1) <= 1) return rolls.filter(x=>x>=hp).length / rolls.length;
+  let n = 0; rolls.forEach(a=>rolls.forEach(b=>{ if (a+b >= hp) n++; })); return n / (rolls.length*rolls.length);
+}
+function mxSurvive(f, opp, s){
+  const def = buildFromSet(s); let best = null;
+  const mvs = (f.move ? [f.move] : mxDmgMoves(opp)).filter(m=>{ const mv = byMoveId.get(m); return mv && mv.cat!=='Status'; });
+  if (!mvs.length) return { v:'unk', move:'', minPct:0, maxPct:0, pKo:0, none:true };
+  mvs.forEach(m=>{ const mv = byMoveId.get(m); mxAtkVariants(opp, mv, f.worst).forEach(a=>{ const r = mxCalc(a, def, m, mv, f.crit); if (!r) return; const p = mxKoP(r, f.hits);
+    if (!best || p>best.pKo || (p===best.pKo && r.maxPct>best.maxPct)) best = { pKo:p, minPct:r.minPct, maxPct:r.maxPct, move:mv.name, item:a.item }; }); });
+  if (!best) return { v:'yes', move:'(no damage)', minPct:0, maxPct:0, pKo:0 };
+  best.v = best.pKo===0 ? 'yes' : best.pKo<1 ? 'maybe' : 'no'; return best;
+}
+function mxKo(f, opp, s){
+  const atk = buildFromSet(s); let best = null;
+  s.moves.forEach(m=>{ const mv = m && byMoveId.get(m); if (!mv || mv.cat==='Status') return; let w = null;
+    mxDefVariants(opp, mv, f.worst).forEach(d=>{ const r = mxCalc(atk, d, m, mv, f.crit); if (!r) return; const p = mxKoP(r, f.hits);
+      if (!w || p<w.p || (p===w.p && r.maxPct<w.maxPct)) w = { p, minPct:r.minPct, maxPct:r.maxPct, move:mv.name, item:d.item }; });
+    if (w && (!best || w.p>best.p || (w.p===best.p && w.maxPct>best.maxPct))) best = w; });
+  if (!best) return { v:'no', p:0, minPct:0, maxPct:0, move:'', none:true };
+  best.v = best.p>=1 ? 'yes' : best.p>0 ? 'maybe' : 'no'; return best;
+}
+function mxSpeed(f, opp, s){
+  const fl = state.calc.field, spd = b=>effectiveSpeedWith(b, fl.weather, fl.terrain, false, false, false).spe, me = spd(buildFromSet(s)); let th = spd(opp);
+  if (f.worst){ const base = Object.assign({}, opp, { points:Object.assign({}, opp.points, { spe:SETTINGS.cap }), nature:'jolly' }); th = Math.max(th, spd(base)); if (!mxStone(opp)) th = Math.max(th, spd(Object.assign({}, base, { item:'choicescarf' }))); }
+  return { me, th, v: me>th ? 'yes' : me===th ? 'maybe' : 'no' };
+}
+function mxSig(f, opp){ return JSON.stringify([f.kind, f.move, f.hits, f.worst, f.crit, opp.speciesId, opp.formeId, opp.nature, opp.points, opp.item, opp.ability, opp.moves, state.calc.field, SETTINGS.cap]); }
+function mxEval(f, s){
+  const opp = mxOpp(f); if (!opp) return null; const key = mxSig(f, opp)+'|'+s.key, hit = MXC.get(key); if (hit!==undefined) return hit;
+  let r = null; try{ r = f.kind==='survive' ? mxSurvive(f,opp,s) : f.kind==='ko' ? mxKo(f,opp,s) : mxSpeed(f,opp,s); }catch(e){ r = null; }
+  if (MXC.size > 40000) MXC.clear(); MXC.set(key, r); return r;
+}
+function mxPass(f, r){ if (!r || r.v==='unk') return true; return f.req==='maybe' ? r.v!=='no' : r.v==='yes'; }
+function mxLabel(f){
+  const o = mxOpp(f), nm = o ? displayName(o) : (f.oppSp ? spName(f.oppSp)+' (not loaded)' : '?');
+  const head = f.kind==='survive' ? `Survives ${nm}${f.move?'’s '+mvName(f.move):''}${f.hits>1?' ×'+f.hits:''}` : f.kind==='ko' ? `${f.hits>1?'2HKOs':'OHKOs'} ${nm}` : `Outspeeds ${nm}`;
+  return `${head} · ${f.req==='sure'?'guaranteed':'possible'} · ${f.worst?'worst case':'as drafted'}${f.crit&&f.kind!=='speed'?' · crit':''}`;
+}
+function mxPill(f, s){
+  const r = mxEval(f, s); if (!r || r.v==='unk') return ''; const o = mxOpp(f), nm = o ? displayName(o) : '', pc = x=>Math.round(x), mk = r.v==='yes'?'✓':r.v==='maybe'?'~':'✗', e = escapeHtml; let txt, tip;
+  if (f.kind==='speed'){ txt = `${mk} Spe ${r.me} vs ${nm} ${r.th}`; tip = `${nm} at ${r.th} ${f.worst?'(worst case: 32 Spe points, a Speed nature, Choice Scarf)':'(as drafted)'}. Equal = speed tie.`; }
+  else if (f.kind==='survive'){ txt = `${mk} ${r.v==='yes'?'survives':r.v==='maybe'?pc((1-r.pKo)*100)+'% survive':'KO’d by'} ${nm} ${r.move} ${pc(r.minPct)}–${pc(r.maxPct)}%${f.hits>1?' ×'+f.hits:''}`; tip = `Per-hit damage range to this build. Their ${r.move}${r.item?' with '+(itemName(r.item)||'no item'):''}${f.worst?' (worst case)':' (as drafted)'}.`; }
+  else { txt = `${mk} ${f.hits>1?'2HKO':'OHKO'} ${nm} ${pc(r.p*100)}% · ${r.move||'no attacking move'} ${pc(r.minPct)}–${pc(r.maxPct)}%`; tip = `Your best move into ${nm}${r.item?' holding '+(itemName(r.item)||'nothing'):''}${f.worst?' (worst case: max HP and bulk, best defensive item)':' (as drafted)'}. Percent = chance to KO over the 16 rolls.`; }
+  return `<span class="mx ${r.v}" title="${e(tip)}">${e(txt)}</span>`;
+}
+function mxRowHtml(s){ const cs = (TBV.bxF||[]).filter(f=>f.k==='calc'); if (!cs.length) return ''; const h = cs.map(f=>mxPill(f,s)).join(''); return h ? `<div class="mx-row">${h}</div>` : ''; }
+
+/* ----- the matchup form inside the filter panel ----- */
+function mxDefault(){ const o = tbOppList()[0]; return { kind:'survive', opp:o?o.uid:null, oppSp:o?o.speciesId:'', move:'', hits:1, req:'sure', worst:true, crit:false }; }
+function mxTarget(fp){ return TBV.bxF.find(f=>f.id===fp.cid) || fp.mx || (fp.mx = mxDefault()); }
+function mxMoveOpts(opp){ const k = mxDmgMoves(opp); return k.length ? k.map(id=>[id, byMoveId.get(id).name]) : [...byMoveId.values()].filter(m=>m.cat!=='Status').map(m=>[m.id, m.name]).sort((a,b)=>a[1].localeCompare(b[1])); }
+function mxExplain(f, opp){
+  const nm = displayName(opp), w = f.worst, cr = f.crit ? ' Every hit is a critical hit.' : '';
+  if (f.kind==='speed') return (w ? `Your build must beat ${nm} even at 32 Spe points, a Speed-boosting nature and a Choice Scarf, whichever is fastest.` : `Compared with ${nm} exactly as drafted on the opposing roster.`) + ` Weather and terrain come from the Calculators tab. Tailwind and Trick Room are not modeled. An exact tie counts as “possible”.`;
+  if (f.kind==='survive') return `${nm} uses ${f.move?mvName(f.move):'its strongest attacking move'} into your build. ` + (w ? 'It gets 32 points in the attacking stat, a matching nature, and whichever of Choice Band/Specs, Life Orb, Expert Belt or a type-boost item hits hardest.' : 'It is used exactly as drafted.') + ` Guaranteed = every one of the 16 damage rolls leaves you alive after ${f.hits} hit${f.hits>1?'s':''}; Possible = at least one roll does.${cr} Abilities stay as drafted. Intimidate, boosts and Tera are not modeled.`;
+  return `Your build's best move into ${nm}. ` + (w ? 'It gets 32 HP, 32 in the matching defence, a matching nature, and the best of Assault Vest, a resist berry or its drafted item.' : 'It is used exactly as drafted.') + ` Guaranteed = the lowest damage roll still KOs in ${f.hits} hit${f.hits>1?'s':''}; Possible = the highest roll does.${cr} Focus Sash, Protect and recovery are not modeled.`;
+}
+function mxPanelHtml(fp){
+  const e = escapeHtml, opps = tbOppList();
+  if (!opps.length) return '<div class="tb-muted" style="padding:8px">Load an opposing roster on the Rosters tab (set one as the opponent) and matchup filters appear here.</div>';
+  const f = mxTarget(fp), isChip = TBV.bxF.includes(f), opp = mxOpp(f) || opps[0];
+  const seg = (key, opts)=>`<span class="tb-seg">${opts.map(([v,l,t])=>`<button type="button" data-act="mx-set" data-id="${key}=${v}" class="${String(f[key]===true?1:f[key]===false?0:f[key])===String(v)?'on':''}" title="${e(t||'')}">${l}</button>`).join('')}</span>`;
+  const mvs = mxMoveOpts(opp);
+  return `<div class="mx-form">
+    <div class="mx-r"><span class="mx-l">Builds that</span>${seg('kind',[['survive','Survive'],['ko','Knock out'],['speed','Outspeed']])}
+      <span class="mx-l">Opponent</span><select class="tb-selmini" data-chg="mx:opp">${opps.map(o=>`<option value="${o.uid}" ${o.uid===opp.uid?'selected':''}>${e(displayName(o))}</option>`).join('')}</select>
+      ${f.kind==='survive'?`<span class="mx-l">Their move</span><select class="tb-selmini" data-chg="mx:move"><option value="">Strongest of their moves</option>${mvs.map(([id,n])=>`<option value="${id}" ${f.move===id?'selected':''}>${e(n)}</option>`).join('')}</select>`:''}</div>
+    <div class="mx-r">${f.kind!=='speed'?`<span class="mx-l">Hits</span>${seg('hits',[[1,'1 hit'],[2,'2 hits']])}`:''}
+      <span class="mx-l">Certainty</span>${seg('req',[['sure','Guaranteed','Every damage roll / strictly faster'],['maybe','Possible','At least one roll / ties count']])}
+      <span class="mx-l">Their build</span>${seg('worst',[[1,'Worst case','Max investment and the best item for them'],[0,'As drafted','Exactly what is on the opposing roster']])}
+      ${f.kind!=='speed'?seg('crit',[[0,'No crit'],[1,'Crit']]):''}
+      ${isChip?'':'<button class="btn small" data-act="mx-add">Add filter</button>'}<button class="btn small ghost" data-act="bxf-close">Done</button></div>
+    <div class="tb-muted mx-ex">${e(mxExplain(f, opp))}</div></div>`;
+}
 
 function renderAll(){
   tbAutoAssign();
