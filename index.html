@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Rotom-Calc — Delta Episode</title>
 <style>
 :root{
@@ -1079,12 +1079,264 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
 .mx-row{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;} .mx{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);white-space:nowrap;}
 .mx.yes{color:#7fd69b;border-color:#2c6a45;background:#13261c;} .mx.maybe{color:#f2c15f;border-color:#7a5f22;background:#262013;} .mx.no{color:#ef8a8a;border-color:#7a3a3a;background:#261617;}
 
+/* =====================================================================================
+ * UI REFRESH: loaded last, so everything above still holds unless overridden here.
+ * Three kinds of control, three looks: views are underlined tabs, sub-views are a joined
+ * segmented bar, on/off options are chips.
+ * ===================================================================================== */
+:root{
+  --bg:#0d1014; --bg2:#141920; --panel:#191f27; --panel2:#212933; --border:#2c3642;
+  --text:#eaf0f4; --text-dim:#a3b0bd; --text-faint:#7f8d9b;
+  --accent:#5cc6ee; --accent-dim:#1f4d63; --accent-glow:rgba(92,198,238,.13);
+  --mine:#4fd18b; --opp:#ef6a6a; --radius:8px; --radius-lg:10px;
+  --mono:ui-monospace,'Cascadia Mono',Consolas,'SF Mono',Menlo,'Liberation Mono',monospace;
+}
+html{accent-color:var(--accent);color-scheme:dark;}
+body{line-height:1.4;}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+::selection{background:var(--accent-dim);color:#fff;}
+::placeholder{color:var(--text-faint);}
+
+/* ---- one look for every field (several used to fall back to white browser defaults) ---- */
+input[type=text],input[type=number],input:not([type]),textarea,select{background-color:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:7px;font-family:inherit;}
+.bench-section select,.ohko-move-picker select,.speed-controls select{padding:6px 8px;font-size:12.5px;}
+.field-mini input[type=text],.move-row-live .mv-search input{background-color:var(--bg);}
+:is(input,select,textarea):hover{border-color:#43515f;}
+:is(input[type=text],input[type=number],textarea,select):focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-glow);}
+
+/* ---- buttons ---- */
+.btn{border-color:transparent;border-radius:7px;color:#d8f2fd;transition:background .12s,border-color .12s,color .12s;}
+.btn:hover{background:#2a6984;color:#fff;}
+.btn.ghost{border-color:var(--border);}
+.btn.ghost:hover{background:var(--panel2);}
+.btn.danger{border-color:#5d3338;}
+.icon-btn{background:transparent;border-color:transparent;}
+.icon-btn:hover{background:var(--panel2);border-color:transparent;}
+.icon-btn svg{width:17px;height:17px;display:block;}
+.chip-toggle{border-radius:7px;}
+.chip-toggle:hover{color:var(--text);border-color:#43515f;}
+.chip-toggle.on,.speed-tag-pill.toggle.on{border-color:var(--accent);color:#d8f2fd;}
+.field-panel select{border-radius:7px;}
+
+/* ---- top bar ---- */
+.topbar{padding:0 18px;height:52px;gap:6px;background:rgba(13,16,20,.94);}
+.brand{gap:7px;margin-right:12px;} .brand svg{width:18px;height:18px;flex:none;}
+.tabs{gap:0;margin:0;align-self:stretch;}
+.tab-btn{border:0;border-radius:0;padding:0 9px;height:100%;position:relative;}
+.tab-btn:hover{background:transparent;}
+.tab-btn.active{background:transparent;color:var(--text);}
+.tab-btn.active::after{content:'';position:absolute;left:9px;right:9px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--accent);}
+.loadout-bar{gap:14px;margin-right:8px;}
+.loadout-pick select,body:has(#view-calc.active) .loadout-pick select{max-width:142px;}
+.loadout-pick select.team-pick{width:auto;max-width:134px;}
+.side-dot{box-shadow:none;}
+.view{padding:14px 18px 28px;}
+
+/* ---- segmented sub-navigation ---- */
+.teams-subtabs{margin-bottom:12px;}
+.unified-subtabs,.tb-tabs{gap:2px;background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:3px;}
+.unified-subtabs{width:100%;max-width:none;margin:0;}
+.tb-tabs{width:fit-content;max-width:100%;}
+.unified-subtabs .chip-toggle,.tb-tabs button{background:transparent;border:0;border-radius:6px;padding:6px 11px;}
+.unified-subtabs .chip-toggle:hover,.tb-tabs button:hover{background:var(--panel2);color:var(--text);}
+.unified-subtabs .chip-toggle.on,.tb-tabs button.on{background:var(--accent-dim);color:#fff;}
+
+/* ---- sprites and compact type icons in lists ---- */
+.ui-ic{display:inline-flex;gap:3px;align-items:center;flex:none;} .ui-ic .ti{margin:0;}
+.tb-icon{background:transparent;}
+.tb-icon .mono{border-radius:7px;}
+.pick-mon .tb-icon{width:38px;height:30px;flex:none;} .pick-mon .tb-icon img{max-width:38px;max-height:30px;} .pick-mon .tb-icon .mono{font-size:11px;}
+
+/* ---- rosters ---- */
+.rs-chip:not(.has){min-height:36px;flex-direction:row;align-items:center;padding:6px 10px;} .rs-chip:not(.has) .top{display:contents;} .rs-chip:not(.has) .nm{flex:1;order:1;} .rs-chip:not(.has) .bd{order:2;} .rs-chip:not(.has) .ct{order:3;} .rs-chip:hover{transform:none;background:var(--panel2);}
+.rs-chip.on{background:var(--accent-glow);}
+.rs-grid{gap:8px;}
+.mon-list{gap:6px;}
+.mon-card{padding:8px 10px;background:var(--bg2);display:grid;grid-template-columns:52px minmax(0,1fr);gap:2px 10px;align-items:center;}
+.mon-card>.tb-icon{grid-row:1/4;width:52px;height:44px;} .mon-card>.tb-icon img{max-width:52px;max-height:44px;}
+.mon-card .mon-row{gap:7px;} .mon-card .mon-sub{font-size:12px;}
+.mon-card .remove-x{line-height:1;padding:4px 6px;}
+.mon-stats-mini{gap:14px;margin-top:2px;font-size:11.5px;color:var(--text);} .mon-stats-mini i{font-style:normal;color:var(--text-faint);margin-right:4px;font-family:var(--sans);}
+
+/* ---- teambuilder ---- */
+.tb-cost{background:var(--accent-dim);color:#c9ecfa;border-color:transparent;}
+.tb-n{background:var(--panel2);color:var(--text-dim);}
+.pin,.pvi,.piv{background:var(--panel2);border-color:var(--border);}
+.pk-row.on,.bx-fl .cx-t.on{background:var(--accent-dim);}
+.pk-row{border-color:var(--border);}
+.tb-rrow{padding:2px 6px;} .tb-roster{gap:2px;}
+.tb-rrow:not(.sel):not(:hover){border-color:transparent;}
+.wb-panel .lb{white-space:nowrap;} .wb-panel .lb .tb-n{flex:none;} .wb-panel .lb .tb-muted{overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.bx-set:hover,.ver:hover{transform:none;filter:none;background:var(--panel2);border-color:#43515f;box-shadow:none;}
+.bx-nh:hover,.bx-pvh:hover{background:var(--panel2);} .bx-pvcol{background:transparent;}
+@media (hover:hover){.bx-nh .btn{opacity:0;} .bx-nh:hover .btn,.bx-nh .btn:focus-visible,.bx-nh:focus-within .btn{opacity:1;}}
+.tb-cvg th.nm{max-width:150px;}
+.ver .va{background:var(--panel2);border-color:var(--border);color:var(--text);}
+
+/* ---- calculators ---- */
+.calc-layout{grid-template-columns:300px minmax(0,1fr) 300px;gap:14px;}
+.calc-pick-col{padding:10px;}
+.calc-pick-col h4{text-transform:none;letter-spacing:0;font-size:13px;color:var(--text);margin:0 0 8px;}
+.calc-pick-col h4 .quick-add-btn{flex:none;}
+.calc-pick-col .hd{display:flex;align-items:center;gap:7px;min-width:0;} .calc-pick-col .hd em{font-style:normal;color:var(--text-dim);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.hd .side-dot{flex:none;} .hd .side-dot.mine{--side-color:var(--mine);} .hd .side-dot.opp{--side-color:var(--opp);}
+.pick-mon{padding:4px 8px;margin-bottom:2px;}
+.pick-mon .mon-row{flex-wrap:nowrap;} .pick-mon .mon-name{min-width:0;line-height:1.2;overflow-wrap:anywhere;}
+.pick-mon .pencil-btn{margin-left:0;flex:none;}
+.pick-mon-expand{padding:10px;margin:2px 0 8px;}
+.pick-mon-expand [data-forme-slot] .mini-toggle-btn:not(.tera){display:none;}
+.pick-mon-expand [data-forme-slot]{margin-top:0!important;line-height:0;}
+.calc-center{gap:10px;}
+.calc-center>.unified-subtabs{order:-1;}
+.field-panel,.battle-mods-box{padding:8px 12px;}
+#fieldFx{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;}
+#fieldFx .field-panel-topline{grid-column:2;grid-row:1;margin:0;padding:0;border:0;align-self:start;} #fieldFx .field-panel-title{display:none;}
+#fieldFx .field-panel-grid{grid-column:1/-1;grid-row:1;gap:6px 12px;} #fieldFx .field-panel-topline{z-index:1;align-self:end;}
+#fieldFx .field-panel-grid.collapsed{display:block;} #fieldFx .field-panel-grid.collapsed>*{display:none;}
+#fieldFx .field-panel-grid.collapsed::before{content:'Field effects';font-size:12.5px;font-weight:600;color:var(--text-dim);line-height:26px;}
+#fieldFx .field-badges,#fieldFx .field-banners{grid-column:1/-1;margin:0;} .field-badges:has(.ui-none),.field-banners:empty{display:none;}
+.field-sep{display:none;}
+.field-cluster{gap:5px;}
+.field-mini-label{text-transform:none;letter-spacing:0;font-size:11.5px;font-weight:600;margin-right:2px;} .field-cluster select+.field-mini-label{margin-left:7px;}
+.field-panel select{padding:4px 6px;min-width:84px;} .field-panel .chip-toggle,.battle-mods-box .chip-toggle{padding:4px 8px;font-size:12px;}
+.battle-mods-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;} .battle-mods-box .field-group-label{margin:0;text-transform:none;letter-spacing:0;font-size:11.5px;} .battle-mods-box .field-btn-row{gap:5px;}
+/* the answer comes first: damage readout on top, the two Pokémon underneath */
+.matchup-card{padding:12px;display:flex;flex-direction:column;gap:12px;}
+#matchupCard>#focusedResultArea{order:-1;}
+#matchupCard .result-box{margin:0;padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 20px;align-items:center;}
+.result-box>*{min-width:0;}
+.result-box>.rb-title{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--text-dim);}
+.result-box .result-headline{font-size:30px;line-height:1.1;font-weight:750;letter-spacing:-.01em;margin:0;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.result-box .result-headline.g{color:var(--good);} .result-box .result-headline.p{color:var(--warn);}
+.result-box .dmg-bar-wrap{margin:0 14px 0 0;grid-row:2/4;grid-column:2;} .result-box .dmg-bar-track{height:28px;margin-top:18px;} .result-box .dmg-band{top:5px;bottom:5px;}
+.result-box .result-range{margin:0;font-family:var(--sans);font-size:12px;} 
+.result-box .rb-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;} .rb-chips>*{margin:0!important;border-radius:6px;}
+.result-box .mod-list{grid-column:1/-1;margin-top:6px;display:flex;flex-wrap:wrap;gap:2px 16px;} .result-box .mod-list div{padding:0;}
+.matchup-mons{gap:12px;align-items:stretch;} .matchup-vs{display:none;}
+.matchup-mon{padding:10px;border-radius:9px;}
+.compact-mon-header{margin:0 0 6px;display:grid;grid-template-columns:56px minmax(0,1fr);gap:0 10px;text-align:left;align-items:center;}
+.compact-mon-header .tb-icon{width:56px;height:46px;grid-row:1/3;} .compact-mon-header .tb-icon img{max-width:56px;max-height:46px;}
+.compact-mon-header .cmh-name{display:flex;align-items:center;gap:7px;flex-wrap:wrap;line-height:1.2;} .compact-mon-header .cmh-types{margin:0;display:inline-flex;}
+.compact-mon-header .cmh-sub{margin:0;font-size:12px;}
+.matchup-mon .hp-status-row{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:10px;align-items:center;} .matchup-mon .hp-row,.matchup-mon .status-select{margin:0;} .matchup-mon .status-select{padding:4px 6px;}
+.matchup-mon .stage-row{margin:8px 0 0;gap:4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));}
+.stage-ctl{border-radius:7px;padding:2px;gap:0;justify-content:space-between;background:var(--panel);}
+.stage-ctl button{border-radius:5px;flex:none;width:14px;height:20px;padding:0;} .matchup-mon .stage-ctl{padding:2px 1px;} .stage-ctl span{font-family:var(--sans);font-size:10.5px;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.stage-ctl.up{border-color:#2f7d57;} .stage-ctl.dn{border-color:#8b4040;}
+.moves-panel-big .move-row-live{padding:6px 10px 8px;gap:8px;margin-top:6px;border-radius:8px;border-width:1px;position:relative;overflow:hidden;}
+.moves-panel-big .move-row-live .mv-name-ro{padding:3px 0;} .moves-panel-big .move-row-live .spread-tag{font-size:13px;}
+.mv-meter{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.05);} .mv-meter i{position:absolute;inset:0 auto 0 0;background:var(--accent);opacity:.45;} .mv-meter i+i{opacity:1;}
+.mv-dmg.ko~.mv-meter i{background:var(--good);}
+.move-row-live .mv-dmg{font-variant-numeric:tabular-nums;} .moves-panel-big .move-row-live .mv-dmg{min-width:0;font-size:12.5px;}
+.pick-mon-expand .move-row-live{padding:4px 6px;margin-top:4px;}
+.fm-mon-head{display:flex;align-items:center;gap:8px;}
+.matrix td{font-variant-numeric:tabular-nums;}
+
+/* ---- stats, speed, types ---- */
+.stats-toolbar{flex-wrap:wrap;}
+table.stat-compare td{font-variant-numeric:tabular-nums;}
+.pmn-row1 .tb-icon{width:32px;height:26px;flex:none;} .pmn-row1 .tb-icon img{max-width:32px;max-height:26px;} .pmn-row1 .tb-icon .mono{font-size:10px;}
+.speed-row{grid-template-columns:270px minmax(0,1fr) 44px auto;grid-template-areas:"name bar val tags";padding:3px 0;border-color:var(--border);}
+.speed-name{flex-wrap:nowrap;} .speed-name .tb-icon{width:32px;height:26px;flex:none;} .speed-name .tb-icon img{max-width:32px;max-height:26px;} .speed-name .tb-icon .mono{font-size:10px;}
+.speed-bar.mine{background:var(--mine);} .speed-bar.opp{background:var(--opp);} .speed-bar-wrap{height:10px;}
+.speed-val{color:var(--text);font-weight:700;font-size:13px;} .speed-tags{justify-content:flex-end;min-width:46px;}
+.section-divider{text-transform:none;letter-spacing:0;font-size:15px;color:var(--text);margin:22px 0 10px;} .section-divider::before{display:none;}
+.hint-banner{background:transparent;border:0;padding:0;margin:0 0 10px;color:var(--text-dim);} .hint-banner summary{cursor:pointer;font-weight:600;width:fit-content;} .hint-banner p{margin:6px 0 0;max-width:95ch;line-height:1.5;}
+.types-pick-row{padding:3px 6px;} .types-pick-row .tpr-row1{flex-wrap:nowrap;} .types-pick-row .mini-toggle-btn{margin-left:auto;} .types-pick-row .tpr-row2{display:contents;}
+.types-pick-row .ui-act{margin-left:auto;display:flex;gap:5px;align-items:center;flex:none;}
+.types-team-group>summary{text-transform:none;letter-spacing:0;font-size:12px;color:var(--text-dim);}
+#typesDeepDive{display:block;} #view-types .calc-layout{grid-template-columns:326px minmax(0,1fr)!important;} .section-divider:has(+#typesFullArray){display:none;} #typesFullArray>.heatmap-block{margin-top:14px;} .tchip-group{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:start;margin-bottom:8px;} .tchip-group-label{text-transform:none;letter-spacing:0;font-size:12.5px;margin:0;padding-top:5px;}
+.tchip{border-radius:6px;padding:4px 9px;font-size:12px;} .tchip-row{gap:5px;}
+body:not(.show-tera) .ipr-layout{grid-template-columns:minmax(0,1fr);}
+.deepdive-head{margin-bottom:12px;}
+.toast{background:var(--panel2);}
+
+/* ---- phone and tablet: one pane at a time, tabs within thumb reach ---- */
+.pane-switch{display:none;}
+@media (max-width:1200px){
+  .calc-layout{grid-template-columns:270px minmax(0,1fr) 270px;}
+  #view-types .calc-layout{grid-template-columns:270px minmax(0,1fr)!important;}
+  .calc-pick-col{position:sticky!important;max-height:calc(100vh - 72px)!important;}
+  .loadout-pick select.team-pick{max-width:90px;}
+  .tab-btn{padding:0 8px;font-size:13px;}
+}
+@media (max-width:1100px){
+  html{scrollbar-gutter:auto;}
+  .topbar{height:auto;flex-wrap:wrap;padding:8px 12px;gap:6px 2px;backdrop-filter:none;background:var(--bg);}
+  .loadout-bar{order:5;flex:1 1 100%;margin:0;gap:8px;} .loadout-pick{flex:1 1 0;align-self:flex-start;}
+  .loadout-pick select,body:has(#view-calc.active) .loadout-pick select{flex:1 1 0;max-width:none;width:0;}
+  .loadout-pick select.team-pick{max-width:none;width:0;}
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:80;height:calc(54px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--panel);border-top:1px solid var(--border);}
+  .tab-btn,.tab-btn{flex:1 1 0;min-width:0;white-space:normal;font-size:11.5px;line-height:1.15;padding:0 4px;}
+  .tab-btn.active{color:var(--accent);} .tab-btn.active::after{top:-1px;bottom:auto;border-radius:0 0 3px 3px;}
+  .view{padding:12px 12px 78px;} .toast{bottom:70px;}
+  .pane-switch{display:flex;gap:2px;background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:3px;margin-bottom:10px;}
+  .pane-switch button{flex:1 1 0;min-width:0;min-height:38px;background:transparent;border:0;border-radius:6px;color:var(--text-dim);font-size:13px;font-weight:600;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px;}
+  .pane-switch button.on{background:var(--accent-dim);color:#fff;}
+  .calc-layout,#view-types .calc-layout{grid-template-columns:minmax(0,1fr)!important;}
+  .calc-pick-col,.tb-left,.rs-strip{position:static!important;max-height:none!important;}
+  #view-calc[data-pane=atk] .calc-layout>:not(:nth-child(1)),#view-calc[data-pane=mid] .calc-layout>:not(:nth-child(2)),#view-calc[data-pane=def] .calc-layout>:not(:nth-child(3)){display:none;}
+  .tb-wrap{grid-template-columns:minmax(0,1fr);}
+  #view-teambuilder[data-pane=left] .tb-center,#view-teambuilder[data-pane=main] .tb-left{display:none;}
+  #view-teams.active{grid-template-columns:minmax(0,1fr);row-gap:12px;}
+  #view-teams>.rs-strip,#view-teams>#teamsImportPanel,#view-teams>#teamsExportPanel{grid-column:1;grid-row:auto;}
+  .hint-pop{position:fixed;left:12px;right:12px;top:110px;width:auto;flex-direction:column;gap:10px;z-index:95;} .hint-q:not(:hover):not(:focus) .hint-pop{display:none;} .hint-pop .hp+.hp{border-left:0;}
+  #typesPickList{max-height:260px;overflow:auto;}
+  .settings-panel{max-height:calc(100vh - 130px);overflow:auto;}
+}
+@media (max-width:700px){
+  input[type=text],input[type=number],textarea,select{font-size:16px!important;}
+  .btn,.chip-toggle,.field-panel .chip-toggle,.battle-mods-box .chip-toggle{min-height:36px;}
+  .topbar{position:static;} .topbar .loadout-pick{flex-wrap:wrap;gap:6px;} .topbar .loadout-pick select,body:has(#view-calc.active) .topbar .loadout-pick select{font-size:14px!important;flex:1 1 60%;} .topbar .loadout-pick select.team-pick{flex:1 1 100%;margin-left:15px;} .topbar .team-pick:disabled{display:none;}
+  .calc-center>.unified-subtabs{order:-2;} #calcModeContent{order:-1;}
+  .icon-btn{width:38px;height:38px;} .brand{flex:1;}
+  .rs-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .unified-subtabs,.tb-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;} .unified-subtabs>*,.tb-tabs>*{flex:none;}
+  .field-cluster{width:100%;} .field-cluster:has(select){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 6px;} .field-cluster:has(select) .field-mini-label{grid-row:1;margin:0!important;} .field-cluster select{min-width:0;width:100%;grid-row:2;}
+  .field-cluster:not(:has(select)) .field-mini-label{width:100%;}
+  #fieldFx{display:flex;flex-direction:column;align-items:stretch;} #fieldFx .field-panel-topline{align-self:flex-end;}
+  .matchup-mons{flex-direction:column;}
+  #matchupCard .result-box{grid-template-columns:minmax(0,1fr);} .result-box .dmg-bar-wrap{grid-row:auto;grid-column:1;}
+  .matchup-mon .stage-row{grid-template-columns:repeat(3,minmax(0,1fr));} .stage-ctl button{height:32px;width:32px;} .stage-ctl span{font-size:12px;}
+  .moves-panel-big .move-row-live{min-height:44px;}
+  .wb-grid{grid-template-columns:minmax(0,1fr);} .wb-panel{min-height:0;}
+  .pins.mgrid{grid-template-columns:repeat(2,minmax(0,1fr));} .pins.stack .pin,.pins.mgrid .pin{height:34px;}
+  .tb-id.mega{margin-left:0;width:100%;} .tb-nk{margin-left:0;flex-wrap:wrap;}
+  .bx-pvb,.field-grid{grid-template-columns:minmax(0,1fr);} .bx-set{flex-direction:column;} .bx-kids{margin-left:4px;padding-left:6px;}
+  .tb-rrow,.tb-card.cp{min-height:40px;} .tb-rrow .x,.tb-card .x{padding:8px;}
+  .tb-bs .r{grid-template-columns:34px repeat(6,minmax(0,1fr)) 44px;gap:2px;}
+  #wbHead,#wbPicker,#wbVersions,#tbBody{min-width:0;overflow-x:auto;}
+  .stats-col table.stat-compare{min-width:660px;} table.stat-compare col.col-name{width:32%;} 
+  .speed-row{grid-template-columns:minmax(0,1fr) auto 40px;grid-template-areas:"name tags val" "bar bar bar";gap:4px 8px;padding:7px 0;}
+  .heatmap-block,.matrix-wrap,.bench-section,#typesFullArray{overflow-x:auto;}
+  .tchip-group{grid-template-columns:minmax(0,1fr);gap:3px;}
+  .modal-backdrop{padding:0;} .modal{border-radius:0;border:0;padding:14px 14px 90px;} .nature-grid{font-size:10px;} .stat-row{grid-template-columns:40px minmax(0,1fr) 34px 40px;}
+  .blindspot-2x2{grid-template-columns:minmax(0,1fr);}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+@media (max-width:700px){.mon-stats-mini{flex-wrap:wrap;gap:2px 12px;}}
+.floating-ability-prompts{position:static;transform:none;width:auto;} .floating-ability-prompts:empty{display:none;}
+@media (max-width:700px){#abilityPrompts{order:-1;}}
+.icon-btn svg{pointer-events:none;} #focusedResultArea .empty-state{padding:14px;}
+
+/* ---- background: one oversized, pre-drawn gradient layer that only ever moves (transform), so the
+ * browser never repaints it. It sits behind the page; panes and controls stay opaque. ---- */
+html{background:var(--bg);} body{background:transparent;}
+body::before{content:'';position:fixed;inset:-25%;z-index:-1;pointer-events:none;will-change:transform;
+  background:radial-gradient(38% 42% at 28% 30%,rgba(92,198,238,.20),transparent 100%),radial-gradient(40% 46% at 74% 62%,rgba(98,104,226,.20),transparent 100%),radial-gradient(28% 32% at 58% 22%,rgba(255,140,80,.08),transparent 100%);
+  animation:bgDrift 36s ease-in-out infinite alternate;}
+@keyframes bgDrift{from{transform:translate3d(-9%,-6%,0) rotate(0deg);}50%{transform:translate3d(7%,4%,0) rotate(7deg);}to{transform:translate3d(-3%,9%,0) rotate(-5deg);}}
+body:has(.modal-backdrop,.hotkey-help.open)::before{animation-play-state:paused;}
+.topbar{background:var(--bg);backdrop-filter:none;}
+@media (prefers-reduced-motion:reduce){body::before{animation:none!important;}}
+.fm-mon-block{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-lg);padding:10px 12px;margin-bottom:10px;}
+
 </style>
 </head>
 <body>
 
 <div class="topbar">
-  <div class="brand">⚡ Rotom-Calc <span class="tag">Delta Episode · Reg M-D</span></div>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#5cc6ee" d="M14 1 4 14h6l-2 9 12-14h-7z"/></svg>Rotom-Calc <span class="tag">Delta Episode · Reg M-D</span></div>
   <div class="tabs">
     <button class="tab-btn active" data-tab="teams">Rosters</button>
     <button class="tab-btn" data-tab="teambuilder">Teambuilder</button>
@@ -1106,10 +1358,10 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
       <select data-team-select="opp" class="team-pick"></select>
     </div>
   </div>
-  <button class="icon-btn" id="btnExport" title="Export session to file">⭳</button>
-  <button class="icon-btn" id="btnImport" title="Import session from file">⭱</button>
-  <button class="icon-btn" id="btnHotkeys" title="Keyboard shortcuts (press ?)">⌨</button>
-  <button class="icon-btn" id="btnSettings" title="Format settings">⚙</button>
+  <button class="icon-btn" id="btnExport" aria-label="Export session" title="Export session to file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+  <button class="icon-btn" id="btnImport" aria-label="Import session" title="Import session from file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></svg></button>
+  <button class="icon-btn" id="btnHotkeys" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (press ?)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
+  <button class="icon-btn" id="btnSettings" aria-label="Format settings" title="Format settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   <input type="file" id="fileImport" accept="application/json" style="display:none;">
 </div>
 
@@ -1126,10 +1378,6 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
   </div>
 </div>
 
-<!-- Floats fixed at the top of the viewport whenever there's an ability prompt to show (Damage
-     Calculator only — see renderAbilityPrompts in app.js) instead of being pinned inside the
-     scrolling matchup card. -->
-<div class="floating-ability-prompts" id="abilityPrompts"></div>
 
 <div class="settings-panel" id="settingsPanel">
   <h4>Format Settings</h4>
@@ -1251,11 +1499,13 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
 <!-- ===================== CALC VIEW (shared layout for both Damage Calculator and Benchmarks —
      the pick-columns and field panel persist between the two tabs; only #calcModeContent /
      #benchModeContent below them swap) ===================== -->
-<div class="view" id="view-teambuilder">
+<div class="view" id="view-teambuilder" data-pane="main">
+  <div class="pane-switch"><button type="button" data-pane-to="left">Roster and teams</button><button type="button" data-pane-to="main">Workspace</button></div>
   <div class="tb-wrap"><div class="tb-col tb-left" id="tbLeft"></div><div class="tb-col tb-center" id="tbCenter"></div></div>
 </div>
 
-<div class="view" id="view-calc">
+<div class="view" id="view-calc" data-pane="mid">
+  <div class="pane-switch"><button type="button" data-pane-to="atk">Attacker</button><button type="button" data-pane-to="mid">Matchup</button><button type="button" data-pane-to="def">Defender</button></div>
   <div class="calc-layout">
     <div class="calc-pick-col">
       <h4 id="pickAtkHead">Attacker (My Roster)</h4>
@@ -1278,6 +1528,7 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
         <div class="field-group-label">Battle Modifiers</div>
         <div class="field-btn-row" id="battleModsRow"></div>
       </div>
+      <div class="floating-ability-prompts" id="abilityPrompts"></div>
       <!-- Unified build only (see UNIFIED_DC_BM in app.js): one sub-tab bar covering Damage Spreads
            + Speed Check + To KO + To Survive, replacing the separate Damage Calculator/Benchmarks
            top-level tabs. Hidden and unused in the standard build. -->
@@ -1309,7 +1560,7 @@ body:has(#view-calc.active) .loadout-pick select{max-width:150px;}
 
 <!-- ===================== TYPE CHART VIEW ===================== -->
 <div class="view" id="view-types">
-  <div class="hint-banner">Live type matchups — accounts for each Pokémon's <b>current forme</b> (mega/primal toggle included), its <b>Tera Captain's</b> Tera type, and abilities that grant immunities or resistances (Levitate, Water/Volt Absorb, Thick Fat, Solid Rock, Wonder Guard, etc). Click a Pokémon on the left for a full breakdown, or ★ to set it as that team's Tera Captain. The grid below toggles between your team's <b>defensive</b> and <b>offensive</b> matchup into the opponent.</div>
+  <details class="hint-banner"><summary>What these matchups include</summary><p>Accounts for each Pokémon's <b>current forme</b> (mega/primal toggle included), its <b>Tera Captain's</b> Tera type, and abilities that grant immunities or resistances (Levitate, Water/Volt Absorb, Thick Fat, Solid Rock, Wonder Guard, etc). Click a Pokémon on the left for a full breakdown, or ★ to set it as that team's Tera Captain. The grid below toggles between your team's <b>defensive</b> and <b>offensive</b> matchup into the opponent.</p></details>
   <div class="calc-layout" style="grid-template-columns:280px 1fr;">
     <div class="calc-pick-col">
       <h4>All Pokémon</h4>
@@ -2490,11 +2741,10 @@ function typePill(type){ return `<span class="type-pill" style="background:${TYP
  *  hot red/orange at the top of the column, rather than one flat hue at varying opacity (too subtle
  *  to tell values apart at a glance). `ratio` is value/columnMax, clamped to [0,1]. */
 function statHeatColor(ratio){
-  const r = Math.max(0, Math.min(1, ratio));
-  const hue = 215 - r*215; // 215 = blue at ratio 0, 0 = red at ratio 1 (passes through violet/magenta)
-  const light = 58 - r*10;
-  const a = 0.22 + r*0.5;
-  return `hsla(${hue.toFixed(0)}, 78%, ${light.toFixed(0)}%, ${a.toFixed(2)})`;
+  // One hue, stronger = closer to the best value in the column. The old blue-to-red scale read as
+  // "red is bad" even though red marked the highest number.
+  const r = Math.max(0, (Math.min(1, ratio) - 0.3) / 0.7);
+  return `rgba(92,198,238,${(0.03 + 0.5*r*r).toFixed(2)})`;
 }
 function statTotal(stats){ return STAT_KEYS.reduce((a,k)=>a+stats[k],0); }
 
@@ -2512,10 +2762,10 @@ function renderTeamList(side){
     const stats = computeAllStats(build);
     const isMegaNow = sp.isMega || sp.isPrimal;
     const fam = megaFamily(bySpeciesId.get(build.speciesId));
-    card.innerHTML = `
+    card.innerHTML = `${tbIcon(sp,'',build.shiny)}
       <div class="mon-row">
-        ${sp.types.map(typePill).join('')}
         <span class="mon-name">${escapeHtml(displayName(build))}</span>
+        ${typeIconsHtml(sp.types, 18)}
         <div class="mon-badges">
           ${isMegaNow ? '<span class="badge mega">MEGA</span>' : ''}
           <span class="badge tera tera-only" style="background:${TYPE_COLORS[build.teraType]}"><span></span>${build.teraType}</span>
@@ -2523,8 +2773,8 @@ function renderTeamList(side){
         </div>
         <span class="remove-x" title="Remove">✕</span>
       </div>
-      <div class="mon-sub">${build.item ? (byItemId.get(build.item)?.name||build.item) : 'No item'} · ${byAbilityId.get(build.ability)?.name || build.ability || 'No ability'} · Lv${build.level}</div>
-      <div class="mon-stats-mini">${STAT_KEYS.map(k=>`${STAT_LABEL[k]} ${stats[k]}`).join('  ')}</div>
+      <div class="mon-sub">${build.item ? (byItemId.get(build.item)?.name||build.item) : 'No item'} · ${byAbilityId.get(build.ability)?.name || build.ability || 'No ability'}</div>
+      <div class="mon-stats-mini">${STAT_KEYS.map(k=>`<span><i>${STAT_LABEL[k]}</i>${stats[k]}</span>`).join('')}</div>
     `;
     card.addEventListener('click', (e)=>{
       if (e.target.classList.contains('remove-x')){
@@ -3306,6 +3556,28 @@ function wireTabs(){
   });
 }
 
+/* ================= UI refresh helpers ================= */
+/** Small round type icons, used where the wide type pills left no room for the name. */
+function typeIconsHtml(types, px){ return `<span class="ui-ic">${types.map(t=>typeIcon(t, px||16)).join('')}</span>`; }
+/** Narrow screens show one pane of a view at a time (see .pane-switch in the CSS). */
+function setPane(view, pane){
+  const v = document.getElementById(view); if (!v) return;
+  v.dataset.pane = pane;
+  v.querySelectorAll('[data-pane-to]').forEach(b=>{ const on = b.dataset.paneTo===pane; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+function wirePanes(){
+  ['view-calc','view-teambuilder'].forEach(id=>{
+    const v = document.getElementById(id);
+    v.querySelectorAll('[data-pane-to]').forEach(b=>b.onclick = ()=>setPane(id, b.dataset.paneTo));
+    setPane(id, v.dataset.pane);
+  });
+  // Opening a Pokémon from the roster or team list should land on the workspace that shows it.
+  document.getElementById('tbLeft').addEventListener('click', e=>{
+    const a = e.target.closest('[data-act]');
+    if (a && ['roster-open','team-open'].includes(a.dataset.act)) setPane('view-teambuilder','main');
+  });
+}
+
 /* ================= Settings panel ================= */
 function wireSettings(){
   const panel = document.getElementById('settingsPanel');
@@ -3408,7 +3680,7 @@ function renderFieldFx(field, ids){
   const bannerWrap = document.getElementById(ids.banners);
   const fx = document.getElementById(ids.fx);
   if (!conds.length){
-    badgeWrap.innerHTML = '<span style="font-size:11px;color:var(--text-faint);">No weather, terrain, screens, or Trick Room active.</span>';
+    badgeWrap.innerHTML = '<span class="ui-none" style="font-size:11px;color:var(--text-faint);">No weather, terrain, screens, or Trick Room active.</span>';
     bannerWrap.innerHTML = '';
     fx.style.backgroundImage = '';
     return;
@@ -3422,8 +3694,8 @@ function renderFieldFx(field, ids){
 function renderCalcView(){
   const c = state.calc;
   // Pick columns
-  document.getElementById('pickAtkHead').innerHTML = `<span>Attacker (${escapeHtml(state.teams[c.atkSide].name)})</span><button type="button" class="btn ghost small quick-add-btn" id="quickAddAtk">+ Quick Add</button>`;
-  document.getElementById('pickDefHead').innerHTML = `<span>Defender (${escapeHtml(state.teams[c.defSide].name)})</span><button type="button" class="btn ghost small quick-add-btn" id="quickAddDef">+ Quick Add</button>`;
+  document.getElementById('pickAtkHead').innerHTML = `<span class="hd"><span class="side-dot ${c.atkSide}"></span>Attacker <em>${escapeHtml(state.teams[c.atkSide].name)}</em></span><button type="button" class="btn ghost small quick-add-btn" id="quickAddAtk">+ Quick Add</button>`;
+  document.getElementById('pickDefHead').innerHTML = `<span class="hd"><span class="side-dot ${c.defSide}"></span>Defender <em>${escapeHtml(state.teams[c.defSide].name)}</em></span><button type="button" class="btn ghost small quick-add-btn" id="quickAddDef">+ Quick Add</button>`;
   renderPickList('pickAtkList', c.atkSide, c.atkIdx, (idx)=>{ c.atkIdx = idx; c.focus = {side:'atk', moveId:null}; renderCalcView(); });
   renderPickList('pickDefList', c.defSide, c.defIdx, (idx)=>{ c.defIdx = idx; c.focus = {side:'atk', moveId:null}; renderCalcView(); });
   document.getElementById('quickAddAtk').onclick = ()=> openEditor(c.atkSide);
@@ -3564,7 +3836,7 @@ function renderUnifiedSubtabs(){
   // the row via margin-left:auto so the sub-tab chips stay left-aligned and the button reads as a
   // persistent, separate action rather than one more tab option.
   el.innerHTML = OPTS.map(([id,label])=>`<button type="button" class="chip-toggle ${active===id?'on':''}" data-unified-subtab="${id}">${label}</button>`).join('')
-    + `<button type="button" class="btn ghost small subtle" id="unifiedSwapSides" style="margin-left:auto;" title="Swap which team is the attacker vs. the defender">⇄ Swap attacker/defender</button>`;
+    + `<button type="button" class="btn ghost small subtle" id="unifiedSwapSides" style="margin-left:auto;" title="Swap which team is the attacker vs. the defender">⇄ Swap sides</button>`;
   el.querySelectorAll('[data-unified-subtab]').forEach(btn=>{
     btn.onclick = ()=>{
       const id = btn.dataset.unifiedSubtab;
@@ -3590,7 +3862,7 @@ function renderPickList(elId, side, selIdx, onPick){
     const isMegaOn = b.formeId !== b.speciesId;
     const row = document.createElement('div');
     row.className = 'pick-mon' + (idx===selIdx?' sel':'');
-    row.innerHTML = `<div class="mon-row">${sp.types.map(typePill).join('')}<span class="mon-name" style="font-size:12.5px;">${escapeHtml(displayName(b))}</span>${fam.length?`<button type="button" class="mini-toggle-btn ${isMegaOn?'on':''}" data-mega-uid="${b.uid}">${fam[0].isPrimal?'Primal':'Mega'}${isMegaOn?' ✓':''}</button>`:''}</div>`;
+    row.innerHTML = `<div class="mon-row">${tbIcon(sp,'',b.shiny)}<span class="mon-name" style="font-size:13px;">${escapeHtml(displayName(b))}</span>${typeIconsHtml(sp.types)}${fam.length?`<button type="button" class="mini-toggle-btn ${isMegaOn?'on':''}" data-mega-uid="${b.uid}">${fam[0].isPrimal?'Primal':'Mega'}${isMegaOn?' ✓':''}</button>`:''}</div>`;
     const megaBtn = row.querySelector('[data-mega-uid]');
     if (megaBtn) megaBtn.onclick = (e)=>{ e.stopPropagation(); quickToggleMega(b); renderCalcView(); };
     row.onclick = ()=>onPick(idx);
@@ -3747,6 +4019,15 @@ function renderMatchupCard(){
     </div>
     <div id="focusedResultArea"></div>
   `;
+  // Nothing valid picked: open on the attacker's hardest-hitting move so the readout is not blank.
+  if (!c.focus.moveId || !(c.focus.side==='def' ? defBuild : atkBuild).moves.includes(c.focus.moveId)){
+    let best = 0;
+    atkBuild.moves.filter(Boolean).forEach(mid=>{
+      const mv = byMoveId.get(mid); if (!mv || mv.cat==='Status') return;
+      const r = calculateDamage({ atkBuild, defBuild, moveId: mid, ctx: computeCtx(atkBuild, atkCtx, defBuild, defCtx, mv) });
+      if (r && !r.status && !r.immune && !r.zero && r.maxPct>best){ best = r.maxPct; c.focus = { side:'atk', moveId: mid }; }
+    });
+  }
   renderAbilityPrompts(document.getElementById('abilityPrompts'), atkBuild, atkCtx, defBuild, defCtx);
   const atkPaneEl = card.querySelector('[data-side="atk"]');
   const defPaneEl = card.querySelector('[data-side="def"]');
@@ -3769,7 +4050,7 @@ function renderMatchupCard(){
 function renderStageRow(container, ctx, onChange){
   onChange = onChange || renderMatchupCard;
   container.innerHTML = ['atk','def','spa','spd','spe'].map(k=>`
-    <div class="stage-ctl" data-stat="${k}"><button class="dec">−</button><span>${STAT_LABEL[k]} ${fmtStage(ctx[k+'Stage'])}</span><button class="inc">+</button></div>
+    <div class="stage-ctl ${(ctx[k+'Stage']||0)>0?'up':(ctx[k+'Stage']||0)<0?'dn':''}" data-stat="${k}"><button class="dec">−</button><span>${STAT_LABEL[k]} ${fmtStage(ctx[k+'Stage'])}</span><button class="inc">+</button></div>
   `).join('');
   container.querySelectorAll('.stage-ctl').forEach(elx=>{
     const stat = elx.dataset.stat;
@@ -3785,9 +4066,8 @@ function compactMonHeaderHtml(build, ctx){
   const sp = currentSpecies(build);
   const teraOn = teraShown() && !!(ctx && ctx.tera);
   const displayTypes = teraOn ? [build.teraType] : sp.types;
-  return `<div class="compact-mon-header">
-    <div class="cmh-name">${escapeHtml(displayName(build))}</div>
-    <div class="cmh-types">${displayTypes.map(typePill).join('')}${teraOn?`<span class="badge tera on">Tera</span>`:''}</div>
+  return `<div class="compact-mon-header">${tbIcon(sp,'',build.shiny)}
+    <div class="cmh-name">${escapeHtml(displayName(build))}<span class="cmh-types">${displayTypes.map(t=>typeIcon(t,17)).join('')}${teraOn?`<span class="badge tera on">Tera</span>`:''}</span></div>
     <div class="cmh-sub">${escapeHtml(byAbilityId.get(build.ability)?.name || 'No ability')} · ${escapeHtml(build.item ? (byItemId.get(build.item)?.name||build.item) : 'No item')}</div>
   </div>`;
 }
@@ -3890,13 +4170,13 @@ function renderMovesLive(container, prefix, build, ctx, oppBuild, oppCtx, onChan
     const mv = mid ? byMoveId.get(mid) : null;
     const row = document.createElement('div');
     row.className = 'move-row-live' + ((!editable && showDamage) ? ' clickable' : '') + ((mv && c.focus.side===prefix && c.focus.moveId===mid) ? ' sel' : '');
-    let dmgHtml = '';
+    let dmgHtml = '', meterHtml = '';
     if (showDamage){
       dmgHtml = '<span class="mv-dmg">—</span>';
       if (mv && mv.cat !== 'Status' && oppBuild){
         const ctxObj = computeCtx(build, ctx, oppBuild, oppCtx, mv);
         const res = calculateDamage({ atkBuild: build, defBuild: oppBuild, moveId: mid, ctx: ctxObj });
-        if (res && !res.status && !res.immune && !res.zero) dmgHtml = `<span class="mv-dmg${res.koChancePct===100?' ko':''}" data-focus-btn>${res.minPct}-${res.maxPct}%</span>`;
+        if (res && !res.status && !res.immune && !res.zero) dmgHtml = `<span class="mv-dmg${res.koChancePct===100?' ko':''}" data-focus-btn>${res.minPct}–${res.maxPct}%</span>`, meterHtml = `<span class="mv-meter"><i style="width:${Math.min(100,res.maxPct)}%"></i><i style="width:${Math.min(100,res.minPct)}%"></i></span>`;
         else if (res && res.immune) dmgHtml = '<span class="mv-dmg" data-focus-btn>immune</span>';
         else dmgHtml = '<span class="mv-dmg" data-focus-btn>—</span>';
       } else if (mv && mv.cat !== 'Status'){
@@ -3908,10 +4188,10 @@ function renderMovesLive(container, prefix, build, ctx, oppBuild, oppCtx, onChan
     const nameHtml = editable
       ? `<span class="mv-search searchbox"><input type="text" placeholder="Move ${i+1}" value="${mv?escapeHtml(mv.name):''}" autocomplete="off"></span>`
       : `<span class="mv-name-ro">${mv?escapeHtml(mv.name):'—'}</span>`;
-    row.innerHTML = `${mv ? typePill(mv.type) : '<span class="type-pill" style="background:var(--bg2);color:var(--text-faint);">—</span>'}
+    row.innerHTML = `${mv ? typeIconsHtml([mv.type], showDamage?20:18) : '<span class="type-pill" style="background:var(--bg2);color:var(--text-faint);">—</span>'}
       ${nameHtml}
       ${mv && isSpreadMove(mv) ? '<span class="spread-tag" title="Spread move — hits all adjacent foes/allies, ×0.75 in Doubles">💥</span>' : ''}
-      ${dmgHtml}`;
+      ${dmgHtml}${meterHtml}`;
     container.appendChild(row);
     if (editable){
       const input = row.querySelector('input');
@@ -3950,7 +4230,7 @@ function renderFocusedResult(){
   const fAtkBuild = isAtk ? atkBuild : defBuild, fAtkCtx = isAtk ? atkCtx : defCtx;
   const fDefBuild = isAtk ? defBuild : atkBuild, fDefCtx = isAtk ? defCtx : atkCtx;
   if (!c.focus.moveId || !fAtkBuild.moves.includes(c.focus.moveId)){
-    area.innerHTML = '<div class="empty-state">Click a move\'s damage badge above to see the full roll-by-roll breakdown.</div>';
+    area.innerHTML = '<div class="empty-state">Click a move below to see its damage roll by roll.</div>';
     return;
   }
   const mv = byMoveId.get(c.focus.moveId);
@@ -3968,7 +4248,7 @@ function renderResult(res, headerLabel, critRes){
   const area = document.getElementById('focusedResultArea');
   if (!area) return;
   if (!res){ area.innerHTML=''; return; }
-  const headerHtml = headerLabel ? `<div style="font-size:11px;color:var(--text-faint);margin-bottom:6px;font-weight:700;">${escapeHtml(headerLabel)}</div>` : '';
+  const headerHtml = headerLabel ? `<div class="rb-title">${escapeHtml(headerLabel)}</div>` : '';
   if (res.status){ area.innerHTML = `<div class="result-box">${headerHtml}${res.notes.map(escapeHtml).join(' ')}</div>`; return; }
   if (res.immune || res.zero){ area.innerHTML = `<div class="result-box">${headerHtml}<div class="result-headline" style="color:var(--text-dim);">${res.immune?'No effect':'Not calculable'}</div>${res.notes.map(n=>`<div class="mod-list">${escapeHtml(n)}</div>`).join('')}</div>`; return; }
   const box = document.createElement('div');
@@ -4004,8 +4284,8 @@ function renderResult(res, headerLabel, critRes){
   const critLineHtml = critValid ? `<div class="crit-line">Critical hit: ${critRes.minPct}–${critRes.maxPct}% (${critRes.koChancePct===100?'guaranteed KO':critRes.koChancePct>0?critRes.koChancePct+'% KO chance':'not a KO'})</div>` : '';
   box.innerHTML = `
     ${headerHtml}
-    <div class="result-headline">${res.minPct}% – ${res.maxPct}%</div>
-    <div class="result-range">${res.min} – ${res.max} dmg (of ${res.maxHP} max HP) &nbsp;·&nbsp; vs current HP: ${res.curHP}</div>
+    <div class="result-headline ${koColor}">${res.minPct} – ${res.maxPct}%</div>
+    <div class="result-range">${res.min} – ${res.max} damage into ${res.curHP} HP${res.curHP!==res.maxHP?` (${res.maxHP} max)`:''}</div>
     <div class="dmg-bar-wrap">
       <div class="dmg-bar-track">
         <div class="dmg-band ${bandClass}" style="left:${minPos.toFixed(2)}%;width:${Math.max(0.6,maxPos-minPos).toFixed(2)}%;"></div>
@@ -4016,9 +4296,9 @@ function renderResult(res, headerLabel, critRes){
       </div>
       <div class="dmg-bar-scale"><span>0%</span><span>${scaleMax.toFixed(0)}% of max HP</span></div>
     </div>
-    <span class="ko-chip ${koColor}">${escapeHtml(res.koLabel)}</span>
+    <div class="rb-chips"><span class="ko-chip ${koColor}">${escapeHtml(res.koLabel)}</span>
     ${hitsHtml}
-    ${critLineHtml}
+    ${critLineHtml}</div>
     <div class="mod-list">${(res.modifiers||[]).map(([k,v])=>`<div>${escapeHtml(k)}: <span class="modv">${escapeHtml(String(v))}</span></div>`).join('')}${res.notes.map(n=>`<div>${escapeHtml(n)}</div>`).join('')}</div>
   `;
   area.innerHTML=''; area.appendChild(box);
@@ -4987,7 +5267,7 @@ function renderStatsTable(title, rows, opts){
     }
     // Name + types share one line (per direct feedback there's room for it in this full-width layout).
     let html = `<tr class="${isChild?'stat-row-child':''}"><td>
-      <div class="pmn-row1">${escapeHtml(displayNameForForme(r.build, r.sp))}${isChild?'':pencilBtnHtml(r.side, r.idx)}${formeTag}${r.sp.types.map(typePill).join('')}${ctl}</div>
+      <div class="pmn-row1">${tbIcon(r.sp,'',r.build.shiny)}${escapeHtml(displayNameForForme(r.build, r.sp))}${isChild?'':pencilBtnHtml(r.side, r.idx)}${typeIconsHtml(r.sp.types)}${formeTag}${ctl}</div>
     </td>`;
     if (opts.showTeam) html += `<td><span class="stat-team-badge ${r.side}"><span class="stb-dot"></span>${escapeHtml(state.teams[r.side].name)}</span></td>`;
     if (s.mode==='invested') html += `<td>${nat ? nat.name : '—'}</td>`;
@@ -5051,7 +5331,7 @@ function renderSpeedView(){
     const pct = 100*r.spe/maxSpe;
     const canBoost = ['protosynthesis','quarkdrive'].includes(r.build.ability);
     return `<div class="speed-row" data-uid="${r.build.uid}">
-      <div class="speed-name">${typePill(sp.types[0])} ${escapeHtml(displayName(r.build))}${pencilBtnHtml(r.side, r.idx)} <span data-forme-uid="${r.build.uid}">${inlineFormeControlsHtml(r.build, !!s.tera[r.build.uid])}</span></div>
+      <div class="speed-name">${tbIcon(sp,'',r.build.shiny)}${escapeHtml(displayName(r.build))}${pencilBtnHtml(r.side, r.idx)} <span data-forme-uid="${r.build.uid}">${inlineFormeControlsHtml(r.build, !!s.tera[r.build.uid])}</span></div>
       <div class="speed-bar-wrap"><div class="speed-bar ${r.side==='mine'?'mine':'opp'}" style="width:${pct}%;"></div></div>
       <div class="speed-val">${r.spe}</div>
       <div class="speed-tags">
@@ -5144,12 +5424,12 @@ function typesPickRowHtml(entry, isSel){
   const isMegaOn = entry.build.formeId !== entry.build.speciesId;
   const isCaptain = state.types.captain[entry.side] === entry.build.uid;
   return `
-    <div class="tpr-row1">${sp.types.map(typePill).join('')}<span class="mon-name" style="font-size:12.5px;">${escapeHtml(displayName(entry.build))}</span></div>
-    <div class="tpr-row2">
+    <div class="tpr-row1">${tbIcon(sp,'',entry.build.shiny)}<span class="mon-name" style="font-size:13px;">${escapeHtml(displayName(entry.build))}</span>${typeIconsHtml(sp.types)}
+    <div class="ui-act">
       ${fam.length?`<button type="button" class="mini-toggle-btn ${isMegaOn?'on':''}" data-mega-uid="${entry.build.uid}">${fam[0].isPrimal?'Primal':'Mega'}${isMegaOn?' ✓':''}</button>`:''}
       <span class="badge tera-captain-btn" title="${isCaptain ? 'This mon is the Tera Captain — click to unset' : 'Make this mon the Tera Captain (only one per side can Tera)'}" style="cursor:pointer;${isCaptain?`background:${TYPE_COLORS[entry.build.teraType]};color:#fff;border-color:transparent;`:''}">${isCaptain ? '★ TERA' : '☆ Tera'}</span>
       ${pencilBtnHtml(entry.side, entry.idx)}
-    </div>
+    </div></div>
   `;
 }
 function renderTypesView(){
@@ -6510,7 +6790,7 @@ function tbIntelDefense(list){
   const cls = m=>m===0?'d0':m>=4?'d4':m>1?'d2':m===1?'d1':m<=0.25?'dq':'dh';
   return `<div class="tb-muted" style="margin-bottom:6px">${risky.length?`<b style="color:var(--bad)">${risky.length}</b> type${risky.length===1?'':'s'} where about half the group or more is weak with ≤1 resist: ${risky.map(t=>typeIcon(t,15)).join(' ')}`:'No type threatens most of the group.'}</div>
    <div class="tb-scroll"><table class="tb-cvg tb-dfn"><thead><tr><th class="nm"></th>${types.map(t=>`<th>${typeIcon(t,17)}</th>`).join('')}<th class="se" title="Types it is weak to">Wk</th><th class="se" title="Types it resists or is immune to">Rs</th></tr></thead>
-   <tbody>${rows.map(r=>`<tr><th class="nm ${r.e.hasSet?'':'asm'}" title="${escapeHtml(r.e.label)}">${escapeHtml(r.e.label.length>9?r.e.label.slice(0,8)+'…':r.e.label)}</th>${r.cells.map((m,i)=>`<td class="${cls(m)}" title="${escapeHtml(types[i]+' → '+r.e.label+': '+(m===0?'immune':m+'×'))}">${m===1?'·':tbMultText(m)}</td>`).join('')}<td class="se wk">${r.weak||''}</td><td class="se rs">${r.res||''}</td></tr>`).join('')}</tbody>
+   <tbody>${rows.map(r=>`<tr><th class="nm ${r.e.hasSet?'':'asm'}" title="${escapeHtml(r.e.label)}">${escapeHtml(r.e.label)}</th>${r.cells.map((m,i)=>`<td class="${cls(m)}" title="${escapeHtml(types[i]+' → '+r.e.label+': '+(m===0?'immune':m+'×'))}">${m===1?'·':tbMultText(m)}</td>`).join('')}<td class="se wk">${r.weak||''}</td><td class="se rs">${r.res||''}</td></tr>`).join('')}</tbody>
    <tfoot><tr><th class="nm">Weak</th>${weakN.map((n,i)=>`<td class="${n>=thr&&resN[i]<=1?'d4':n?'d2f':''}">${n||''}</td>`).join('')}<td></td><td></td></tr>
    <tr><th class="nm">Resist</th>${resN.map(n=>`<td class="${n?'dhf':''}">${n||''}</td>`).join('')}<td></td><td></td></tr></tfoot></table></div>
    <div class="tb-muted" style="margin-top:6px"><span class="lg d4">4</span> <span class="lg d2">2</span> weak · <span class="lg dh">½</span> <span class="lg dq">¼</span> <span class="lg d0">0</span> resist / immune. Ability immunities included.${TBV.scope==='roster'?' Italic rows have no moves set, so their first ability is assumed.':''}</div>`;
@@ -6526,7 +6806,7 @@ function tbIntelOffense(list){
   const cls = x=>x<0?'cn':x>1?'c2':x===1?'c1':x===0?'c0':'ch', txt = x=>x<0?'':x>1?String(x):x===1?'·':x===0?'0':'½';
   return `<div class="tb-muted" style="margin-bottom:6px">${gaps.length?`<b style="color:var(--warn)">${gaps.length}</b> type${gaps.length===1?'':'s'} nothing here hits super-effectively: ${gaps.map(t=>typeIcon(t,15)).join(' ')}`:'Every type is hit super-effectively by someone.'}</div>
    <div class="tb-scroll"><table class="tb-cvg"><thead><tr><th class="nm"></th>${types.map(t=>`<th>${typeIcon(t,17)}</th>`).join('')}<th class="se" title="Types this Pokémon hits super-effectively">SE</th></tr></thead>
-   <tbody>${rows.map(r=>`<tr><th class="nm ${r.e.hasSet?'':'asm'}" title="${escapeHtml(r.e.label)}">${escapeHtml(r.e.label.length>9?r.e.label.slice(0,8)+'…':r.e.label)}</th>${r.cells.map((c,i)=>`<td class="${cls(c.x)}" title="${c.mv?escapeHtml(c.mv+' → '+types[i]):''}">${txt(c.x)}</td>`).join('')}<td class="se">${r.se}</td></tr>`).join('')}</tbody>
+   <tbody>${rows.map(r=>`<tr><th class="nm ${r.e.hasSet?'':'asm'}" title="${escapeHtml(r.e.label)}">${escapeHtml(r.e.label)}</th>${r.cells.map((c,i)=>`<td class="${cls(c.x)}" title="${c.mv?escapeHtml(c.mv+' → '+types[i]):''}">${txt(c.x)}</td>`).join('')}<td class="se">${r.se}</td></tr>`).join('')}</tbody>
    <tfoot><tr><th class="nm">Hit SE</th>${tot.map(n=>`<td class="${n===0?'c0':n===1?'ch':'c2'}">${n}</td>`).join('')}<td></td></tr></tfoot></table></div>
    <div class="tb-muted" style="margin-top:6px"><span class="lg c2">2</span> super-effective with its best damaging move · <span class="lg c1">·</span> neutral · <span class="lg ch">½</span> resisted · <span class="lg c0">0</span> immune. Hover a cell for the move. ${potential?'Italic rows have no moves set, so everything the Pokémon can learn is counted.':''}</div>`;
 }
@@ -7137,7 +7417,7 @@ function init(){
   tbRestore(); tbWire();
   wireTabs(); wireSettings(); wireExportImport(); wireHotkeys();
   wireImport('mine'); wireImport('opp');
-  wireTeamsSubtabs();
+  wireTeamsSubtabs(); wirePanes();
   document.getElementById('addMine').onclick = ()=> openEditor('mine');
   document.getElementById('addOpp').onclick = ()=> openEditor('opp');
   document.getElementById('nameMine').oninput = (e)=>{ state.teams.mine.name = e.target.value || ('Roster ' + ((TB_EDIT===null?0:TB_EDIT)+1)); renderExportPanel(); tbRenderRosterStrip(); renderLoadoutSelectors(); };
