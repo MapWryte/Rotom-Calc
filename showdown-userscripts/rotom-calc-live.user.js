@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rotom-Calc Live
 // @namespace    https://github.com/MapWryte/Rotom-Calc
-// @version      1.0
+// @version      1.1
 // @description  Rotom-Calc inside Pokémon Showdown battles and Drafteon leagues, filled in live
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -18,7 +18,7 @@
 // @downloadURL  https://raw.githubusercontent.com/MapWryte/Rotom-Calc/main/showdown-userscripts/rotom-calc-live.user.js
 // ==/UserScript==
 /* One script, three jobs depending on the page:
- *   Rotom-Calc    remembers your saved rosters and Box (inside Tampermonkey only)
+ *   Rotom-Calc    remembers your saved rosters and Box (inside Tampermonkey only), and offers to import teams you kept from battles
  *   its Live page hands that copy to the panel, which can't read it by itself inside another site
  *   Showdown      adds a Rotom-Calc tab, sends it the battle, writes damage on the move buttons
  *   Drafteon      adds a Rotom-Calc button and sends it the league's rosters
@@ -31,6 +31,35 @@
   const toID = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
   /* ================= Rotom-Calc's own pages ================= */
+  /** Teams kept from battles wait here until you add or discard them. Nothing is imported without a click. */
+  function inbox(saved) {
+    const list = () => { try { return JSON.parse(GM_getValue('inbox', '[]')); } catch (e) { return []; } };
+    const drop = t => { GM_setValue('inbox', JSON.stringify(list().filter(x => x.key !== t.key))); show(); };
+    // A roster that already has all of these Pokémon gets a new team. Otherwise the team becomes a roster of its own.
+    function place(t) {
+      const builds = Array.from(W.parseShowdownText(t.text).builds).slice(0, 12), ids = builds.map(b => b.speciesId);
+      const refs = Array.from(W.allRosterRefs()), has = r => { const h = Array.from(W.rosterIds(r.slot)); return ids.length && ids.every(i => h.includes(i)); };
+      return { builds, into: refs.find(has), free: refs.find(r => !r.slot.mons.length && !(r.slot.teams || []).length) };
+    }
+    function add(t) {
+      const p = place(t), when = new Date(t.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      if (!p.builds.length) { W.showToast('That team could not be read.'); return; }
+      if (p.into) { const team = W.newTeamObj('Battle, ' + when); p.builds.slice(0, 6).forEach(b => team.keys.push(W.boxEnsure(W.setFromBuild(b)).key)); W.rosterTeams(p.into.ref).push(team); }
+      else if (p.free) { p.free.slot.name = t.name; p.builds.forEach(b => p.free.slot.mons.push(b)); }
+      else { W.showToast('All rosters are in use. Clear one, then add this team.'); return; }
+      W.tbRosterChanged(); W.renderAll(); drop(t); W.showToast(p.into ? 'Added as a team under ' + p.into.slot.name + '.' : 'Added as the roster ' + t.name + '.'); setTimeout(saved, 600);
+    }
+    function show() {
+      let el = document.getElementById('rotom-inbox'); const t = list()[0];
+      if (!t) { if (el) el.remove(); return; }
+      if (!el) { el = document.createElement('div'); el.id = 'rotom-inbox'; el.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9000;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;background:#191f27;border:1px solid #5cc6ee;border-radius:10px;color:#eaf0f4;font:14px system-ui,sans-serif;box-shadow:0 6px 24px #0009'; document.body.appendChild(el); }
+      const p = place(t), say = document.createElement('span');
+      say.textContent = 'Import ' + t.name + '’s team from your battle' + (p.into ? ', as a team under ' + p.into.slot.name : ', as a new roster') + '?';
+      const btn = (name, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small' + (name === 'Import' ? '' : ' ghost'); b.textContent = name; b.onclick = fn; return b; };
+      el.replaceChildren(say, btn('Import', () => add(t)), btn('Discard', () => drop(t)));
+    }
+    show(); GM_addValueChangeListener('inbox', show);
+  }
   if (location.origin === APP) {
     if (/^\/Rotom-Calc\/showdown(\/|$)/i.test(location.pathname)) {
       const give = json => { if (json) window.postMessage({ rotom: 'session', json }, location.origin); };
@@ -44,6 +73,7 @@
         if (raw && raw !== last) { last = raw; GM_setValue('session', raw); }
       };
       save(); setInterval(save, 2000); window.addEventListener('pagehide', save);
+      inbox(save);
     }
     return;
   }
@@ -54,7 +84,9 @@
     const f = document.createElement('iframe'); let ready = false, pending = {};
     f.src = PANEL; f.title = 'Rotom-Calc'; f.className = 'rotom-frame'; f.allow = 'clipboard-write';
     const post = m => f.contentWindow && f.contentWindow.postMessage(m, APP);
-    const api = { frame: f, onDamage: null,
+    const api = { frame: f, onDamage: null, onClose: null, asked: false,
+      /** False while the panel asks about saving the team. A second try always closes, so it can never get stuck. */
+      mayClose() { if (!ready || api.asked) return true; api.asked = true; post({ rotom: 'closing' }); return false; },
       send(kind, m) { pending[kind] = m; if (ready) post(m); },
       drop() { window.removeEventListener('message', on); f.remove(); } };
     function on(e) {
@@ -62,6 +94,13 @@
       // "ready" repeats if the frame reloads, so resend what it should be showing.
       if (e.data.rotom === 'ready') { ready = true; f.classList.add('ok'); Object.values(pending).forEach(post); }
       if (e.data.rotom === 'damage' && api.onDamage) api.onDamage(e.data);
+      if (e.data.rotom === 'stay') api.asked = false;
+      if (e.data.rotom === 'close') { api.asked = true; if (api.onClose) api.onClose(); }
+      if (e.data.rotom === 'save' && typeof e.data.text === 'string') {
+        const t = { key: String(e.data.id), name: String(e.data.name || 'Opponent').slice(0, 40), text: e.data.text.slice(0, 20000), at: Date.now() };
+        let all = []; try { all = JSON.parse(GM_getValue('inbox', '[]')); } catch (x) { }
+        GM_setValue('inbox', JSON.stringify(all.filter(x => x.key !== t.key).concat(t).slice(-20))); post({ rotom: 'saved' });
+      }
     }
     window.addEventListener('message', on);
     return api;
@@ -84,11 +123,11 @@
     document.body.append(box, btn);
     const api = {
       btn, isOpen: () => box.classList.contains('open'), panel: () => panel,
-      open() { if (!panel) { panel = makePanel(); box.appendChild(panel.frame); } box.classList.add('open'); btn.style.display = 'none'; onOpen(panel); },
+      open() { if (!panel) { panel = makePanel(); panel.onClose = api.close; box.appendChild(panel.frame); } panel.asked = false; box.classList.add('open'); btn.style.display = 'none'; onOpen(panel); },
       close() { box.classList.remove('open'); btn.style.display = ''; },
       show(v) { btn.style.display = v && !api.isOpen() ? '' : 'none'; if (!v) box.classList.remove('open'); }
     };
-    btn.onclick = api.open; box.querySelector('#rotom-shut').onclick = api.close;
+    btn.onclick = api.open; box.querySelector('#rotom-shut').onclick = () => { if (!panel || panel.mayClose()) api.close(); };
     const grip = box.querySelector('#rotom-grip');
     grip.onpointerdown = e => {
       grip.setPointerCapture(e.pointerId); document.body.classList.add('rotom-dragging');
@@ -118,12 +157,15 @@
       key: server ? sv.ident + '|' + sv.rotomN : String(i), species, base, name: p.name || '', shiny: !!p.shiny,
       hp: p.maxhp ? 100 * p.hp / p.maxhp : 100, fainted: !!p.fainted, status: p.status || '', boosts: Object.assign({}, p.boosts),
       active: side && side.active ? side.active.indexOf(p) : -1,
-      ability: sv.ability || p.ability || p.baseAbility || sv.baseAbility || '', item,
+      ability: sv.ability || p.ability || p.baseAbility || sv.baseAbility || '', item, prevItem: p.prevItem || '',
       moves: server ? (sv.moves || []).slice() : (p.moveTrack || []).map(m => m[0]).filter(n => n && n[0] !== '*'),
       nature: p.nature || '', teraType: p.terastallized || sv.teraType || p.teraType || '', tera: !!p.terastallized, types,
-      stats: sv.stats ? Object.assign({}, sv.stats) : null, maxhp: server ? sv.maxhp : 0, level: p.level
+      ident: p.ident || sv.ident || '', stats: sv.stats ? Object.assign({}, sv.stats) : null, maxhp: server ? sv.maxhp : 0, level: p.level
     };
   }
+  // The parts of the battle log that say who moved when, and what could have changed their Speed. No chat.
+  const LOG = /^\|(switch|drag|replace|swap|faint|turn|move|cant|detailschange|-(formechange|mega|transform|ability|endability|item|enditem|status|curestatus|cureteam|\w*boost|weather|fieldstart|fieldend|sidestart|sideend|swapsideconditions|start|end|activate|waiting))(\||$)/;
+  function readLog(b) { const q = b.stepQueue || []; return q.slice(0, b.currentStep == null ? q.length : b.currentStep).filter(l => LOG.test(l)); }
   function readBattle(b) {
     const my = b.mySide || b.p1, foe = b.farSide && b.farSide !== my ? b.farSide : (my.foe || b.p2);
     const mine = b.myPokemon && b.myPokemon.length ? b.myPokemon : null, seen = {}, used = new Set();
@@ -138,7 +180,7 @@
     const side = (s, mons) => ({ name: s.name || '', conds: Object.keys(s.sideConditions || {}), mons });
     return {
       id: b.roomid || b.id, tier: b.tier || '', champions: !!(b.format && b.format.isChampions) || /champions/i.test((b.tier || '') + (b.roomid || '')),
-      gameType: b.gameType || 'singles', turn: b.turn, weather: b.weather || '', pseudo: (b.pseudoWeather || []).map(p => p[0]),
+      gameType: b.gameType || 'singles', turn: b.turn, ended: !!b.ended, log: readLog(b), weather: b.weather || '', pseudo: (b.pseudoWeather || []).map(p => p[0]),
       mine: Object.assign(side(my, own), { known: !!mine }), opp: side(foe, foe.pokemon.map((p, i) => readMon(p, i, foe, null)))
     };
   }
@@ -153,7 +195,8 @@
       const a = W.app; if (a.rooms[ID]) return;
       const Rotom = W.Room.extend({
         type: 'html', title: 'Rotom-Calc', isSideRoom: true, minWidth: 400, bestWidth: 700, maxWidth: 1024,
-        initialize() { this.$el.css('overflow', 'hidden'); panel = makePanel(); panel.onDamage = onDamage; this.el.appendChild(panel.frame); },
+        initialize() { this.$el.css('overflow', 'hidden'); panel = makePanel(); panel.onDamage = onDamage; panel.onClose = () => a.removeRoom(ID); this.el.appendChild(panel.frame); },
+        requestLeave(e) { return !e || !panel || panel.mayClose(); }, // no event means Showdown itself is asking
         destroy() { if (panel) panel.drop(); panel = null; dmg = null; paint(); if (lastId) closed.add(lastId); W.Room.prototype.destroy.apply(this, arguments); }
       });
       a._addRoom(ID, Rotom, true, 'Rotom-Calc');
@@ -191,7 +234,7 @@
       if (drawer) { if (!room !== drawer.hidden) { drawer.hidden = !room; drawer.show(!!room); } }
       if (!room) return;
       const b = room.battle, id = b.roomid || b.id;
-      if (id !== lastId) { lastId = id; lastJson = ''; dmg = null; }
+      if (id !== lastId) { lastId = id; lastJson = ''; dmg = null; if (panel) panel.asked = false; }
       if (!b.p1.pokemon.length && !b.p2.pokemon.length && !b.myPokemon) return;
       if (opt('auto') && !panel && !closed.has(id)) { if (classic()) openClassic(); else if (drawer) { closed.add(id); drawer.open(); return; } }
       if (!panel) return;

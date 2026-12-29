@@ -131,6 +131,57 @@ test.describe('Showdown version — following a battle', () => {
   });
 });
 
+test.describe('Showdown version — building their team', () => {
+  const LOG = ['|switch|p1a: Chompy|Garchomp, L50, M|185/185', '|switch|p1b: Ally|Kingambit, L50, F|207/207', '|switch|p2a: Garchomp|Whimsicott, L50, F|100/100', '|switch|p2b: Zard|Charizard, L50, M|100/100', '|turn|1'];
+  // Your Garchomp has 169 Speed. Their Whimsicott is nicknamed "Garchomp" on purpose.
+  const battle = (log, o) => { const s = snap(Object.assign({ log: LOG.concat(log), turn: 2 }, o)); s.mine.mons[0].ident = 'p1: Chompy';
+    s.opp.mons = [mon('0', 'Whimsicott', { active: 0, name: 'Garchomp', ident: 'p2: Garchomp' }), mon('1', 'Charizard', { active: 1, name: 'Zard', ident: 'p2: Zard' })]; return s; };
+  const speeds = frame => frame.evaluate(() => LIVE.g.opp.recs.map(r => [liveSpeedText(r).text, liveSpeedText(r).seen]));
+
+  test('never contradicts real Showdown battles', async ({ page }) => {
+    // Battles played by Showdown's own engine with random sets and misleading nicknames, and each Pokémon's true Speed.
+    const { frame } = await openPanel(page), battles = JSON.parse(read('tests/fixtures/speed-battles.json'));
+    const res = await frame.evaluate(battles => { let checked = 0, narrowed = 0; const wrong = [];
+      battles.forEach(x => { const truth = m => x.truth.filter(t => m.key.startsWith(t.side + ': ' + t.name + '|') && (liveSpecies({ species: t.species }) || {}).id === m.sp.id);
+        const M = liveSolveSpeed(liveReadLog(x.log), m => { const t = truth(m); return m.key.startsWith('p1') && t.length === 1 ? { spe: t[0].spe, sp: m.sp, item: t[0].item, ability: t[0].ability } : null; });
+        M.forEach((s, m) => { const t = truth(m); if (!s.n || t.length !== 1 || m.key.startsWith('p1')) return; checked++;
+          const r = spdRange(m.sp, s.hyps); if (!s.hyps.some(h => (h.item === 'choicescarf') === (t[0].item === 'choicescarf') && h.ok.some(c => spdStat(m.sp, c) === t[0].spe))) wrong.push([m.key, r, t[0]]);
+          if (r && r[1] - r[0] < spdRange(m.sp, [{ ok: SPD_COMBOS }])[1] - spdRange(m.sp, [{ ok: SPD_COMBOS }])[0]) narrowed++; }); });
+      return { checked, narrowed, wrong }; }, battles);
+    expect(res.wrong).toEqual([]); expect(res.checked).toBeGreaterThan(25); expect(res.narrowed).toBeGreaterThan(10);
+  });
+
+  test('turn order narrows Speed, whatever the nickname, and adjusts the build', async ({ page }) => {
+    const { frame, send } = await openPanel(page);
+    await send({ rotom: 'battle', snap: battle(['|move|p2a: Garchomp|Moonblast|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|move|p2b: Zard|Heat Wave|p1a: Chompy', '|turn|2']) });
+    await expect(frame.locator('.lv-build')).toContainText('169–184');
+    expect(await speeds(frame)).toEqual([['169–184', true], ['108–167', false]]);
+    expect(await frame.evaluate(() => { const b = LIVE.g.opp.mons[0]; return [b.speciesId, computeAllStats(b).spe >= 169]; })).toEqual(['whimsicott', true]);
+  });
+
+  test('works out a Choice Scarf, and leaves priority and Quick Claw out of it', async ({ page }) => {
+    const { frame, send } = await openPanel(page);
+    await send({ rotom: 'battle', snap: battle(['|-activate|p2a: Garchomp|item: Quick Claw', '|move|p2a: Garchomp|Moonblast|p1a: Chompy', '|move|p2b: Zard|Protect|p2b: Zard', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|turn|2']) });
+    await expect(frame.locator('.lv-build')).toContainText('Whimsicott');
+    expect(await speeds(frame)).toEqual([['122–184', false], ['108–167', false]]);
+    await send({ rotom: 'battle', snap: battle(['|move|p2b: Zard|Heat Wave|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|turn|2']) });
+    await expect.poll(async () => (await speeds(frame))[1][0]).toMatch(/Scarf$/);
+    expect(await frame.evaluate(() => LIVE.g.opp.mons[1].item)).toBe('choicescarf');
+  });
+
+  test('asks before closing, saves the team, and does not ask twice', async ({ page }) => {
+    const { frame, send } = await openPanel(page), last = k => page.evaluate(k => got.filter(m => m.rotom === k).pop(), k);
+    const s = battle(['|turn|2']); s.opp.mons[1].moves = ['Heat Wave']; s.opp.mons[1].item = 'none'; s.opp.mons[1].prevItem = 'Sitrus Berry';
+    await send({ rotom: 'battle', snap: s }); await send({ rotom: 'closing' });
+    await expect(frame.locator('.lv-ask')).toContainText('before closing'); expect(await last('close')).toBeUndefined();
+    await frame.locator('.lv-ask [data-lv=save]').click();
+    await expect.poll(() => last('save')).toBeTruthy(); expect((await last('save')).text).toContain('Charizard @ Sitrus Berry');
+    await send({ rotom: 'saved' }); await expect.poll(() => last('close')).toBeTruthy();
+    await send({ rotom: 'battle', snap: Object.assign(s, { ended: true }) }); await page.waitForTimeout(200);
+    await expect(frame.locator('.lv-ask')).toHaveCount(0);
+  });
+});
+
 test.describe('Userscript', () => {
   const build = (id, o) => Object.assign({ uid: 1, speciesId: id, formeId: id, nickname: '', item: '', ability: '', nature: 'serious', teraType: 'Normal', points: {}, moves: ['', '', '', ''] }, o);
   const session = JSON.stringify({ settings: {}, activeSlotIdx: { mine: 0, opp: 1 }, tb: {}, rosters: [{ name: 'Mine', mons: [build('garchomp')] },
@@ -151,6 +202,20 @@ test.describe('Userscript', () => {
     const frame = page.frames().find(f => f.url().startsWith(APP));
     await expect(frame.locator('#liveBar')).toContainText('from your saved roster “Rival”');
     expect(await frame.evaluate(() => LIVE.g.opp.mons[0].item)).toBe('sitrusberry');
+  });
+
+  test('main Rotom-Calc: offers a kept team, and imports it only on a click', async ({ page }) => {
+    const text = 'Incineroar @ Sitrus Berry\nAbility: Intimidate\nStat Points: 32 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe\nCareful Nature\n- Fake Out\n\nCharizard\nAbility: Blaze\n- Heat Wave';
+    const inbox = JSON.stringify([{ key: 'b1', name: '<b>Rival</b>', text, at: 0 }, { key: 'b2', name: 'Someone', text: 'Pikachu\n- Thunderbolt', at: 0 }]);
+    await serve(page, 'https://play.pokemonshowdown.com', ''); await installUserscript(page, { inbox });
+    await page.addInitScript(s => { if (!localStorage.getItem('rotomDeltaSession.v1')) localStorage.setItem('rotomDeltaSession.v1', s); }, session);
+    await page.goto(APP); const bar = page.locator('#rotom-inbox'), rosters = () => page.evaluate(() => state.teamSlots.mine.slice(0, 3).map(s => [s.name, s.mons.length, (s.teams || []).map(t => t.keys.length)]));
+    await expect(bar).toContainText('Import <b>Rival</b>’s team from your battle, as a team under Rival?');
+    expect(await rosters()).toEqual([['Mine', 1, []], ['Rival', 2, []], ['Roster 3', 0, []]]);
+    await bar.getByText('Import', { exact: true }).click();
+    await expect(bar).toContainText('Someone’s team from your battle, as a new roster?');
+    await bar.getByText('Import', { exact: true }).click(); await expect(bar).toHaveCount(0);
+    expect(await rosters()).toEqual([['Mine', 1, []], ['Rival', 2, [2]], ['Someone', 1, []]]);
   });
 
   test('Drafteon: loads both rosters from the league, trades included', async ({ page }) => {

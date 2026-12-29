@@ -55,6 +55,13 @@ with no second edit and no build step.
   "every hook still matches index.html" fails and names it. Update that hook.
 - It reads the saved session but must never write it.
 - It needs a web server (GitHub Pages); it can't open from `file://`.
+- Speed ranges come from replaying the battle log (`liveReadLog`, `liveSolveSpeed`
+  in `live.js`). Turn order that priority, Encore, Quick Claw etc. could explain
+  is skipped, so a range may be wide but should never be wrong.
+  `tests/fixtures/speed-battles.json` holds battles from Showdown's own engine
+  with each Pokémon's true Speed to check that.
+- A team built in a battle reaches the main version only through the userscript's
+  inbox: the panel sends an export, and the main page asks before importing it.
 - `tests/showdown-live.spec.js` covers it, including a check that both versions
   give the same damage.
 
