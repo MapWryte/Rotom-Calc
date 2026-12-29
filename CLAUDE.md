@@ -10,6 +10,8 @@ bundler, no server-side code.
 ```
 index.html              — the entire app (HTML + CSS + JS, one file)
 playwright.config.js     — Playwright config, loads index.html via file://
+showdown/                — the Showdown version (see below); has no copy of the calculator
+showdown-userscripts/rotom-calc-live.user.js — puts it inside Showdown and Drafteon
 tests/helpers.js         — gotoApp() navigation helper
 tests/rotom-calc.spec.js — the test suite
 package.json / package-lock.json
@@ -39,6 +41,22 @@ dev server, since it's a single static file with no relative asset fetches. If
 assets are ever split out of `index.html`, this will need to switch to a real
 `webServer` + `baseURL` setup, since `file://` pages can't fetch relative
 resources under Chromium's default security model.
+
+## The Showdown version (`showdown/`)
+
+`showdown/index.html` fetches the main `index.html` when it opens, adds
+`live.js` and `live.css` at the points listed in `hooks.js`, and shows the
+result. So calculator, data and interface changes in the main file reach it
+with no second edit and no build step.
+
+- Change calculator features in the main `index.html`. Change battle-following
+  behaviour in `showdown/live.js`.
+- If an edit to `index.html` touches a line quoted in `hooks.js`, the test
+  "every hook still matches index.html" fails and names it. Update that hook.
+- It reads the saved session but must never write it.
+- It needs a web server (GitHub Pages); it can't open from `file://`.
+- `tests/showdown-live.spec.js` covers it, including a check that both versions
+  give the same damage.
 
 ## Known gotchas
 

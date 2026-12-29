@@ -1,0 +1,15 @@
+
+/* ===== live panel (inside Showdown / Drafteon) ===== */
+.live-bar{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 10px;margin-bottom:10px;}
+.lv-teams{display:flex;gap:12px;} .lv-team{flex:1 1 0;min-width:0;} .lv-team>b{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mine);} .lv-team.opp>b{color:var(--opp);}
+.lv-mons{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;}
+.lv-mons button{position:relative;width:40px;height:40px;padding:0 0 4px;background:var(--bg2);border:1px solid var(--border);border-radius:7px;cursor:pointer;overflow:hidden;opacity:.62;display:flex;align-items:center;justify-content:center;}
+.lv-mons button.out,.lv-mons button:hover,.lv-mons button.sel{opacity:1;} .lv-mons button.out{border-color:var(--text-dim);} .lv-mons button.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
+.lv-mons button.ko{opacity:.3;filter:grayscale(1);} .lv-mons button>i{position:absolute;left:0;bottom:0;height:3px;background:var(--mine);} .lv-team.opp .lv-mons button>i{background:var(--opp);}
+.lv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:7px;font-size:12px;color:var(--text-dim);} .lv-foot>span{flex:1 1 220px;min-width:0;} .lv-foot b{color:var(--text);} .lv-foot label{display:flex;align-items:center;gap:5px;white-space:nowrap;}
+.live-bar .lv-foot select{font-size:12px!important;max-width:170px;width:auto;padding:3px 6px;} .lv-warn{color:#ffb74d;}
+body.live #quickAddAtk,body.live #quickAddDef,body.live .loadout-bar,body.embed #btnExport,body.embed #btnImport,body.embed #btnHotkeys,body.embed .brand .tag,body.embed [data-tab=teams],body.embed [data-tab=teambuilder],body.embed #setResetSaved,body.embed #setResetSaved+.hint{display:none!important;}
+body.embed::before{animation:none!important;}
+@media (max-width:1100px){body.embed .topbar{padding:4px 12px;} body.embed .tabs{position:static;order:6;flex:1 1 100%;height:34px;padding:0;background:transparent;border:0;} body.embed .view{padding-bottom:14px;} body.embed .tab-btn.active::after{top:auto;bottom:-1px;}}
+/* the damage result comes first; field effects show as badges only */
+body.embed .calc-center{display:flex;flex-direction:column;} body.embed .calc-center>.unified-subtabs{order:-2;} body.embed .calc-center>#calcModeContent,body.embed .calc-center>#benchModeContent{order:-1;} body.embed #fieldBanners{display:none;}

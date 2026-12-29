@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rotom-Calc Live</title>
+<style>html{background:#0d1014;color:#a3b0bd;font:14px/1.5 system-ui,sans-serif;color-scheme:dark}p{margin:24px}a{color:#5cc6ee}</style>
+<!-- The Showdown version of Rotom-Calc. It has no copy of the calculator: it loads ../index.html,
+     adds the live-battle code at the points listed in hooks.js, and shows the result. A change to
+     the main calculator therefore reaches this version by itself. -->
+<script src="hooks.js"></script>
+</head>
+<body>
+<p id="msg">Loading Rotom-Calc…</p>
+<script>
+(async function(){
+  try{
+    const text = async u=>{ const r = await fetch(u, { cache:'no-cache' }); if (!r.ok) throw new Error(u+' answered '+r.status); return r.text(); };
+    const [html, js, css] = await Promise.all([text('../index.html'), text('live.js'), text('live.css')]);
+    const out = rotomLivePatch(html, js, css);
+    document.open(); document.write(out); document.close();
+  }catch(e){
+    const m = document.getElementById('msg'); m.textContent = 'Rotom-Calc Live could not start: '+e.message+' ';
+    const a = document.createElement('a'); a.href = '../'; a.target = '_blank'; a.textContent = 'Open the normal Rotom-Calc'; m.appendChild(a);
+  }
+})();
+</script>
+</body>
+</html>
