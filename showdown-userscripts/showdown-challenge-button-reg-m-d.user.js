@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         PS Challenge Button (Reg M-D)
-// @version      3.2
+// @version      3.3
 // @match        https://play.pokemonshowdown.com/*
 // @grant        none
 // ==/UserScript==
@@ -109,6 +109,9 @@
   .psch-list{max-height:340px;overflow:auto}
   .psch-chk{display:flex!important;align-items:center;gap:8px;text-transform:none!important;letter-spacing:0!important;font-size:12px!important;color:#ddd!important}
   .psch-chk input{width:auto!important}
+  .psch-ask{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#0009}
+  .psch-ask>div{width:320px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:16px;border-radius:14px;background:#1d1520;color:#eee;border:1px solid #4a2c4f;box-shadow:0 10px 32px #000c;font:13px system-ui,sans-serif;outline:0}
+  .psch-ask h4{margin:0;font-size:15px}
   #psch-btn.new::after{content:' \u25cf';color:#ffeb3b}
   `;
   document.head.appendChild(style);
@@ -240,8 +243,8 @@
   }
 
   // ---------- replay collector ----------
-  // Only games from a challenge sent through this panel are tracked: opponent must match a recent
-  // series, and you must be one of the players. Replays are saved with /savereplay when a game ends,
+  // Only games from a challenge sent through this panel, or accepted with "Yes" in the Delta Episode
+  // prompt, are tracked: opponent must match a recent series, and you must be one of the players. Replays are saved with /savereplay when a game ends,
   // and the link is read from the server's reply (private Bo3 replays have a password in the link).
   // /publicroom is sent to each tracked game room (and the Bo3 set room) so spectators can watch.
   const LS_SERIES = 'pschSeries', LS_AUTO = 'pschAutoSave', LS_PUB = 'pschPublic', WINDOW_MS = 12 * 3600 * 1000;
@@ -277,7 +280,7 @@
     const ids = [toID(info.p1), toID(info.p2)];
     if (ids.indexOf(me) < 0) return null;
     const oppName = ids[0] === me ? info.p2 : info.p1;
-    const s = series.find(x => toID(x.opp) === toID(oppName) && Date.now() - x.sentAt < WINDOW_MS && !seriesDone(x));
+    const s = series.find(x => toID(x.opp) === toID(oppName) && Date.now() - x.sentAt < WINDOW_MS && !x.closed && !seriesDone(x));
     if (!s) return null;
     const g = { room, n: s.games.length + 1, oppName, winner: '', ended: false, url: '', status: 'playing' };
     s.games.push(g); s.oppName = oppName;
@@ -312,7 +315,65 @@
     }
     if (hit) { unseen++; btn.classList.add('new'); persist(); }
   }
+  // ---------- accepted challenges ----------
+  // Accepting a challenge sends "/accept user". That command is held while a prompt asks if this is
+  // a Delta Episode battle, then sent unchanged. "Yes" tracks the games like a challenge you sent.
+  const incoming = {}; // opponent id -> { name, format } for challenges waiting on you
+  const asking = {};   // opponent id -> closes the open prompt
+  function noteChallenge(line) {
+    const p = line.split('|'); // |pm| sender| receiver|/challenge format|teamformat|message|...
+    if (p[1] !== 'pm' || !/^\/challenge\b/.test(p[4] || '')) return;
+    const nameOf = x => String(x).slice(1).replace(/@!$/, ''), format = p[4].slice(10).trim();
+    const mine = toID(nameOf(p[2])) === selfId();
+    const name = nameOf(mine ? p[3] : p[2]), id = toID(name);
+    if (!format && !p[6]) { delete incoming[id]; if (asking[id]) asking[id](); } // withdrawn or answered
+    else if (!mine) incoming[id] = { name, format };
+  }
+  function formatBo(format) {
+    const m = /best ?of ?=? ?(\d+)/i.exec(format) || /bo(\d+)\)?(?:@@@|$)/i.exec(format);
+    return m ? +m[1] : 1;
+  }
+  function acceptTarget(msg) {
+    const m = /^\/pm ([^,\n]+), *\/accept *$/.exec(msg) || /(?:^|\n)\/accept +([^\n]+)$/.exec(msg);
+    return m ? toID(m[1]) : '';
+  }
+  // returns true if the accept is being held for the prompt
+  function holdAccept(msg, go) {
+    const id = acceptTarget(msg.trim()); if (!id) return false;
+    const c = incoming[id] || { name: id, format: null };
+    if (c.format === '') return false; // not a battle
+    if (asking[id]) return true;
+    askDelta(id, c, go);
+    return true;
+  }
+  function askDelta(id, c, go) {
+    const bo = c.format === null ? BO_DEFAULT : formatBo(c.format);
+    const el = document.createElement('div');
+    el.className = 'psch-ask';
+    el.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Is this a Delta Episode battle?" tabindex="-1">' +
+      '<h4>Is this a Delta Episode battle?</h4><div class="psch-sum">' +
+      '<div><span>Opponent</span><span>' + esc(c.name) + '</span></div>' +
+      (c.format === null ? '' : '<div><span>Format</span><span>' + esc(c.format.split('@@@')[0]) + '</span></div>' +
+      '<div><span>Best of</span><span>' + bo + '</span></div>') + '</div>' +
+      '<button class="psch-primary" data-a="1">Yes, track it and collect replays</button>' +
+      '<button class="psch-ghost" data-a="0">No, just accept</button></div>';
+    const done = asking[id] = () => { delete asking[id]; el.remove(); };
+    el.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      done();
+      // an older challenge to this player that never started must not pick up this battle
+      series = series.filter(s => toID(s.opp) !== id || s.games.length);
+      if (b.dataset.a === '1') series.unshift({ id: Date.now(), opp: c.name, bo, sentAt: Date.now(), team: '', games: [] });
+      else series.forEach(s => { if (toID(s.opp) === id) s.closed = true; });
+      persist();
+      go();
+    };
+    document.body.append(el);
+    el.firstChild.focus();
+  }
+
   function onMsg(data) {
+    if (data.indexOf('/challenge') >= 0) data.split('\n').forEach(noteChallenge);
     if (data.indexOf('replay.pokemonshowdown.com') >= 0) scanUrls(data);
     if (data.charAt(0) !== '>') return;
     const lines = data.split('\n');
@@ -348,6 +409,12 @@
         const orig = o.receive;
         try {
           o.receive = function (msg) { try { onMsg(String(msg)); } catch (e) { console.warn('[challenge button]', e); } return orig.apply(this, arguments); };
+          const origSend = o.send;
+          if (typeof origSend === 'function') o.send = function (msg) {
+            const args = arguments, go = () => origSend.apply(this, args);
+            try { if (holdAccept(String(msg), go)) return; } catch (e) { console.warn('[challenge button]', e); }
+            return go();
+          };
           o.__pschHooked = true;
         } catch (e) { console.warn('[challenge button] could not hook receive', e); o.__pschHooked = true; }
       });
@@ -368,7 +435,7 @@
     const me = selfId();
     panel.innerHTML =
       '<h4>Replays <button class="psch-x" id="pschX" title="Close">\u00d7</button></h4>' +
-      '<div class="psch-sub">Games from challenges sent with this button</div>' +
+      '<div class="psch-sub">Delta Episode games you sent or accepted</div>' +
       '<label class="psch-chk"><input type="checkbox" id="pschAuto"' + (autoSave() ? ' checked' : '') + '> Auto-save replay when a game ends</label>' +
       '<label class="psch-chk"><input type="checkbox" id="pschPub"' + (makePublic() ? ' checked' : '') + '> Make these battles public (spectators + open replay links)</label>' +
       '<div class="psch-list">' + (series.length ? series.map((s, si) => {
@@ -380,7 +447,7 @@
                    : (g.ended ? '<span>' + (g.status === 'saving' ? 'saving\u2026' : (g.status === 'nolink' ? 'no link yet' : 'not saved')) + '</span><button class="psch-mini" data-save="' + si + ':' + gi + '">Save now</button>' : '<span>in progress</span>')) +
             '</div>').join('') : '<div class="psch-g"><span>waiting for the game to start\u2026</span></div>') +
           '<div class="psch-g"><span></span><button class="psch-mini" data-all="' + si + '">Copy all links</button></div></div>';
-      }).join('') : '<div class="psch-sub" style="margin-top:12px">Nothing yet. Send a challenge from the Challenge tab.</div>') + '</div>' +
+      }).join('') : '<div class="psch-sub" style="margin-top:12px">Nothing yet. Send a challenge here, or accept one and answer Yes.</div>') + '</div>' +
       '<button class="psch-ghost" id="pschBack">Back</button>' +
       (series.length ? '<div class="psch-links"><span></span><button class="psch-link" id="pschClr">Clear history</button></div>' : '') +
       '<div class="psch-msg" id="pschMsg"></div>';
