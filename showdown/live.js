@@ -241,6 +241,7 @@ function liveSolvePass(log, own, odd){
     .map(p=>p.a.tr ? { fast:p.b, slow:p.a } : { fast:p.a, slow:p.b });
   const spd = (l, h, c)=>spdEff(spdStat(l.forme, c), l, l.item!==undefined ? l.item : h.item, l.ability!==undefined ? l.ability : h.ability);
   const bound = (l, pick)=>{ let v = null; M.get(l.st.mon).hyps.forEach(h=>h.ok.forEach(c=>{ const x = spd(l, h, c); v = v===null ? x : pick(v, x); })); return v; };
+  M.use = use; M.spd = spd;
   use.forEach(p=>{ [p.fast, p.slow].forEach(l=>{ M.get(l.st.mon).n++; }); });
   for (let round=0, moved=true; moved && round<12; round++){ moved = false;
     for (const p of use){
@@ -256,12 +257,12 @@ const spdRange = (sp, hyps)=>{ const v = hyps.flatMap(h=>h.ok.map(c=>spdStat(sp,
 /** Works out Speeds from the log and attaches them to the live Pokémon. */
 function liveSpeed(g, snap){
   const key = JSON.stringify(snap.log||[]); const recs = [...g.mine.recs, ...g.opp.recs], ids = recs.map(r=>r.b.uid+r.ident).join();
-  if (g.logKey===key && g.spdIds===ids) return false; g.logKey = key; g.spdIds = ids; recs.forEach(r=>{ r.speed = null; });
+  if (g.logKey===key && g.spdIds===ids) return false; g.logKey = key; g.spdIds = ids; recs.forEach(r=>{ r.speed = r.solved = null; }); g.pairs = [];
   if (!Array.isArray(snap.log) || !snap.log.length) return true;
   const log = liveReadLog(snap.log); if (!log.levelOk || recs.some(r=>r.stats && !r.exact)) return true;
   const find = m=>recs.find(r=>r.ident+'|'+r.b.speciesId===m.key);
   const M = liveSolveSpeed(log, m=>{ const r = find(m); return r && r.stats ? { spe:r.stats.spe, sp:currentSpecies(r.b), item:r.b.item, ability:baseAbilityOf(r.b) } : null; });
-  M.forEach((s, m)=>{ const r = find(m); if (r && !r.stats) r.speed = s; });
+  M.forEach((s, m)=>{ const r = find(m); if (r){ r.solved = s; if (!r.stats) r.speed = s; } }); g.pairs = M.use; g.spd = M.spd;
   return true;
 }
 /** If a build's Speed can't be right, change it by as little as possible. Leaves everything that fits alone. */
@@ -281,6 +282,39 @@ function liveFitSpeed1(r){
   const keep = phys ? 'atk' : 'spa'; let over = pointsSpent(b)-SETTINGS.budget;
   while (over-- > 0){ const k = ['hp','def','spd',phys?'spa':'atk',keep].filter(x=>b.points[x]>0).sort((x,y)=>(x===keep)-(y===keep)||b.points[y]-b.points[x])[0]; if (!k) break; b.points[k]--; }
 }
+/** Fastest to slowest across both teams, "in a vacuum": no boosts, status, Tailwind or weather, only the Speed stat and a
+ *  Choice Scarf that is known or proven. Each entry lists who it is at least as fast as, barring a Choice Scarf nobody has seen. That uses the turn order
+ *  between two Pokémon directly, because it can settle a pair whose separate ranges still overlap. */
+const SPD_CALM = { boost:0, status:'' };
+function liveSpeedOrder(recs, pairs, spd){
+  const list = recs.map(r=>{
+    const sp = currentSpecies(r.b), s = r.solved, live = s ? s.hyps.filter(h=>h.ok.length) : [], plain = live.filter(h=>h.item!=='choicescarf');
+    const hyps = live.length ? (plain.length ? plain : live) : [{ item:'', ability:'', ok:SPD_COMBOS.filter(c=>!r.stats || spdStat(sp, c)===r.stats.spe) }];
+    const calm = (h,c)=>spdEff(spdStat(sp, c), SPD_CALM, r.stats || r.seen.item ? r.b.item : h.item, ''), vals = hyps.flatMap(h=>h.ok.map(c=>calm(h, c)));
+    const e = { r, hyps, calm, lo:Math.min(...vals), hi:Math.max(...vals), beats:new Set() };
+    e.guess = r.stats || r.prior ? spdEff(computeAllStats(r.b).spe, SPD_CALM, r.b.item, '') : (()=>{ const l = hyps.filter(h=>!h.ability && h.ok.length), v = (l.length?l:hyps).flatMap(h=>h.ok.map(c=>calm(h, c))); return (Math.min(...v)+Math.max(...v))/2; })(); return e;
+  });
+  const sure = (a, b)=>{
+    if (a.lo >= b.hi) return true; if (a.hi < b.lo || !a.r.solved || !b.r.solved) return false;
+    const A = a.r.solved.mon, B = b.r.solved.mon, ps = pairs.filter(p=>(p.fast.st.mon===A && p.slow.st.mon===B) || (p.fast.st.mon===B && p.slow.st.mon===A)); if (!ps.length) return false;
+    const rows = (e, m)=>[...new Map(e.hyps.flatMap(h=>h.ok.map(c=>[e.calm(h, c), ...ps.map(p=>spd(p.fast.st.mon===m ? p.fast : p.slow, h, c))])).map(v=>[v.join(), v])).values()];
+    const X = rows(a, A), Y = rows(b, B), dir = ps.map(p=>p.fast.st.mon===A);
+    return !X.some(x=>Y.some(y=>x[0]<y[0] && dir.every((d,i)=>d ? x[i+1]>=y[i+1] : x[i+1]<=y[i+1])));
+  };
+  list.forEach(a=>list.forEach(b=>{ if (a!==b && sure(a, b)) a.beats.add(b); }));
+  list.forEach(k=>list.forEach(a=>{ if (a.beats.has(k)) k.beats.forEach(b=>{ if (b!==a) a.beats.add(b); }); }));
+  const out = [], left = list.slice(); // best guess first, but never ahead of one it is known to lose to
+  while (left.length){ const free = left.filter(a=>!left.some(b=>b!==a && b.beats.has(a) && !a.beats.has(b))), n = (free.length?free:left).sort((a,b)=>b.guess-a.guess)[0]; out.push(n); left.splice(left.indexOf(n), 1); }
+  return out;
+}
+function liveSpeedHtml(){
+  const g = LIVE.g, c = state.calc, recs = [...g.mine.recs, ...g.opp.recs]; if (recs.length<2) return '';
+  const order = liveSpeedOrder(recs, g.pairs||[], g.spd), nm = e=>`${e.r.side==='mine'?'your':'their'} ${currentSpecies(e.r.b).name}`;
+  return `<div class="lv-speed"><b>Speed order</b> <span title="Without boosts, status, Tailwind, Trick Room or weather. A Choice Scarf counts once it is known, so an unseen one can still change this.">fastest first · <i>›</i> known · <i class="q">?</i> best guess</span><div class="lv-order">${order.map((e,i)=>{
+    const r = e.r, v = liveSpeedText(r), side = r.side, idx = g[side].recs.indexOf(r), open = order.filter(o=>o!==e && !e.beats.has(o) && !o.beats.has(e)), next = order[i+1];
+    const tip = `${displayName(r.b)} (${side==='mine'?'yours':'theirs'}). ${v.tip}${open.length?` Not settled against ${open.map(nm).join(', ')}.`:' Settled against everyone.'}`;
+    return `<button type="button" class="${side}${r.fainted?' ko':''}${c[liveSideKey(side)]===idx?' sel':''}" data-lv-side="${side}" data-lv-i="${idx}" title="${escapeHtml(tip)}">${tbIcon(currentSpecies(r.b),'',r.b.shiny)}<small class="${v.seen?'':'guess'}">${v.text.replace(' + Scarf','<br>Scarf')}</small></button>${next?`<i class="${e.beats.has(next)?'':'q'}">${e.beats.has(next)?'›':'?'}</i>`:''}`; }).join('')}</div></div>`;
+}
 /** { text, tip } for one Pokémon's Speed: what the battle has shown, or what's possible at all. */
 function liveSpeedText(r){
   const sp = currentSpecies(r.b), all = [{ ok:SPD_COMBOS }], full = spdRange(sp, all), s = r.speed, rg = x=>x[0]===x[1] ? String(x[0]) : x[0]+'–'+x[1];
@@ -290,8 +324,8 @@ function liveSpeedText(r){
   if (!live.length) return { text:rg(full), seen:false, tip:'The turn order doesn’t fit any normal set, so it isn’t used here.' };
   if (!plain.length){ const known = s.mon.item==='choicescarf'; return { text:rg(spdRange(sp, sc))+' + Scarf', seen:true, tip:known?'From turn order, before Choice Scarf.':'Too fast without a Choice Scarf. The numbers are before the Scarf.' }; }
   const a = plain.filter(h=>!h.ability), must = !a.length && s.mon.ability===undefined && plain[0].ability;
-  const now = spdRange(sp, a.length ? a : plain), cut = now[0]!==full[0] || now[1]!==full[1];
-  return { text:rg(now), seen:cut, tip:(cut?'From turn order, before boosts and field effects.':'Nothing in the turn order has narrowed this yet.')+(must?` Only fits with ${byAbilityId.get(must).name}.`:'')+(sc.length?` With a Choice Scarf it would be ${rg(spdRange(sp, sc))}.`:'') };
+  const now = spdRange(sp, plain), likely = a.length ? spdRange(sp, a) : now, cut = now[0]!==full[0] || now[1]!==full[1];
+  return { text:rg(now), seen:cut, tip:(cut?'From turn order, before boosts and field effects.':'Nothing in the turn order has narrowed this yet.')+(must?` Only fits with ${byAbilityId.get(must).name}.`:rg(likely)!==rg(now)?` ${rg(likely)} unless its ability is raising its Speed.`:'')+(sc.length?` With a Choice Scarf it would be ${rg(spdRange(sp, sc))}.`:'') };
 }
 
 /* ---------- applying a snapshot ---------- */
@@ -416,7 +450,7 @@ function renderLiveBar(){
     if (!L && !s.champions) notes.push('<span class="lv-warn">This isn’t a Champions format, so numbers may be off.</span>');
     else if (!L && m && s.mine.known && !m.exact) notes.push(`<span class="lv-warn">Couldn’t read ${escapeHtml(displayName(m.b))}’s exact spread.</span>`);
     const pickT = (id,cur,lab)=>`<label>${lab} <select data-lv-team="${id}">${LIVE.league.teams.map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===cur?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`;
-    el.innerHTML = `${liveAskHtml()}<div class="lv-teams">${team('mine')}${team('opp')}</div>${L?'':liveTeamHtml()}
+    el.innerHTML = `${liveAskHtml()}<div class="lv-teams">${team('mine')}${team('opp')}</div>${L?'':liveSpeedHtml()+liveTeamHtml()}
       <div class="lv-foot"><span>${notes.join(' ')}</span>
       ${L?pickT('mine',LIVE.league.mine,'You')+pickT('opp',LIVE.league.opp,'Opponent'):''}
       <label title="Used for opposing Pokémon that aren't in a saved roster">Unknown spreads <select data-lv="assume">${Object.entries(LIVE_ASSUME).map(([k,l])=>`<option value="${k}" ${k===LIVE.assume?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -435,11 +469,11 @@ function renderLiveBar(){
 /** Their team as the battle has shown it. Plain text is confirmed, dim text is a guess from your saved roster. */
 function liveTeamHtml(){
   const rows = LIVE.g.opp.recs.map((r,i)=>{
-    const b = r.b, s = r.seen, used = liveFirstItem(r), v = liveSpeedText(r), it = byItemId.get(b.item), ab = byAbilityId.get(b.ability);
+    const b = r.b, s = r.seen, used = liveFirstItem(r), it = byItemId.get(b.item), ab = byAbilityId.get(b.ability);
     const part = (name, sure)=>name ? `<span class="${sure?'':'guess'}">${escapeHtml(name)}</span>` : '';
     const moves = b.moves.filter(Boolean).map(id=>part(mvName(id), s.moves.includes(id))).join(', '), item = s.item && !b.item ? `<span>${used?escapeHtml(byItemId.get(used).name)+' (gone)':'No item'}</span>` : r.fit && it ? `<span class="guess" title="Worked out from the turn order">${escapeHtml(it.name)}?</span>` : part(it&&it.name, s.item);
-    return `<tr class="${r.fainted?'ko':''}"><th scope="row"><button type="button" data-lv-side="opp" data-lv-i="${i}">${escapeHtml(currentSpecies(b).name)}</button></th><td>${item||'<span class="none">item?</span>'}</td><td>${part(ab&&ab.name, s.ability)}</td><td class="mv">${moves||'<span class="none">no moves seen</span>'}</td><td class="sp ${v.seen?'':'guess'}" title="${escapeHtml(v.tip)}">${v.text}</td></tr>`; }).join('');
-  return `<details class="lv-build" ${LIVE.teamOpen?'open':''}><summary>${escapeHtml(LIVE.g.opp.name)}’s team so far <span>dim = not confirmed</span></summary><table><thead><tr><th>Pokémon</th><th>Item</th><th>Ability</th><th>Moves</th><th title="Speed stat, before boosts, items and field effects">Speed</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+    return `<tr class="${r.fainted?'ko':''}"><th scope="row"><button type="button" data-lv-side="opp" data-lv-i="${i}">${escapeHtml(currentSpecies(b).name)}</button></th><td>${item||'<span class="none">item?</span>'}</td><td>${part(ab&&ab.name, s.ability)}</td><td class="mv">${moves||'<span class="none">no moves seen</span>'}</td></tr>`; }).join('');
+  return `<details class="lv-build" ${LIVE.teamOpen?'open':''}><summary>${escapeHtml(LIVE.g.opp.name)}’s team so far <span>dim = not confirmed</span></summary><table><thead><tr><th>Pokémon</th><th>Item</th><th>Ability</th><th>Moves</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 /* ---------- keeping a team for the main Rotom-Calc ---------- */
 /** The item it came with, even if it has since been eaten, knocked off or swapped. */

@@ -60,6 +60,8 @@ with no second edit and no build step.
   is skipped, so a range may be wide but should never be wrong.
   `tests/fixtures/speed-battles.json` holds battles from Showdown's own engine
   with each Pokémon's true Speed to check that.
+- The Speed order row (`liveSpeedOrder`) ranks both teams without boosts or field
+  effects. It counts a Choice Scarf only once it is known or proven.
 - A team built in a battle reaches the main version only through the userscript's
   inbox: the panel sends an export, and the main page asks before importing it.
 - `tests/showdown-live.spec.js` covers it, including a check that both versions

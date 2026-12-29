@@ -154,9 +154,24 @@ test.describe('Showdown version — building their team', () => {
   test('turn order narrows Speed, whatever the nickname, and adjusts the build', async ({ page }) => {
     const { frame, send } = await openPanel(page);
     await send({ rotom: 'battle', snap: battle(['|move|p2a: Garchomp|Moonblast|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|move|p2b: Zard|Heat Wave|p1a: Chompy', '|turn|2']) });
-    await expect(frame.locator('.lv-build')).toContainText('169–184');
+    await expect(frame.locator('.lv-order')).toContainText('169–184');
     expect(await speeds(frame)).toEqual([['169–184', true], ['108–167', false]]);
     expect(await frame.evaluate(() => { const b = LIVE.g.opp.mons[0]; return [b.speciesId, computeAllStats(b).spe >= 169]; })).toEqual(['whimsicott', true]);
+  });
+
+  test('Speed order settles a pair whose ranges overlap, without boosts and field effects', async ({ page }) => {
+    const { frame, send } = await openPanel(page), names = () => frame.evaluate(() => liveSpeedOrder([...LIVE.g.mine.recs, ...LIVE.g.opp.recs], LIVE.g.pairs, LIVE.g.spd).map(e => [e.r.b.speciesId, [...e.beats].map(b => b.r.b.speciesId).sort()]));
+    const turn = ['|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|move|p2b: Zard|Heat Wave|p1a: Chompy', '|move|p2a: Garchomp|Moonblast|p1a: Chompy', '|turn|2'];
+    await send({ rotom: 'battle', snap: battle(turn) });
+    await expect.poll(names).toEqual([['garchomp', ['charizard', 'whimsicott']], ['charizard', ['whimsicott']], ['whimsicott', []]]);
+    expect(await frame.locator('.lv-order > i').allInnerTexts()).toEqual(['›', '›']);
+    // In sun, Whimsicott could have Chlorophyll, so moving first only makes it a best guess.
+    await send({ rotom: 'battle', snap: battle(['|-weather|SunnyDay', '|move|p2a: Garchomp|Moonblast|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|turn|2']) });
+    await expect.poll(names).toEqual([['whimsicott', []], ['garchomp', ['charizard']], ['charizard', []]]);
+    expect((await speeds(frame))[0]).toEqual(['122–184', false]);
+    // The same order under their Tailwind says nothing about Garchomp being slower.
+    await send({ rotom: 'battle', snap: battle(['|-sidestart|p2: Foe|move: Tailwind', '|move|p2b: Zard|Heat Wave|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|turn|2']) });
+    await expect.poll(async () => (await names())[0][0]).toBe('garchomp');
   });
 
   test('works out a Choice Scarf, and leaves priority and Quick Claw out of it', async ({ page }) => {
@@ -166,6 +181,7 @@ test.describe('Showdown version — building their team', () => {
     expect(await speeds(frame)).toEqual([['122–184', false], ['108–167', false]]);
     await send({ rotom: 'battle', snap: battle(['|move|p2b: Zard|Heat Wave|p1a: Chompy', '|move|p1a: Chompy|Dragon Claw|p2b: Zard', '|turn|2']) });
     await expect.poll(async () => (await speeds(frame))[1][0]).toMatch(/Scarf$/);
+    await expect(frame.locator('.lv-order button').first()).toContainText('Scarf');
     expect(await frame.evaluate(() => LIVE.g.opp.mons[1].item)).toBe('choicescarf');
   });
 
